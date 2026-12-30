@@ -6,7 +6,7 @@
 
 ### Changed
 
-- **Generic naming**: the plugin is now `pi-roam-websearch`, its agent tools are `pi_roam_websearch__tools__*`, and the npm package is `pi-roam-websearch`; author- and repository-specific metadata was removed so anyone can install and publish it.
+- **Generic naming**: the plugin is now `pi-roam-websearch`, its agent tools are `pi_roam_websearch__tools__*`, and the npm package is `@xmbshwll/pi-roam-websearch`; author- and repository-specific metadata was removed so anyone can install and publish it.
 - **README**: rewritten as a concise, user-oriented guide covering what the plugin offers, the tools, providers, settings, install and the standalone MCP server.
 
 ## [0.3.0]

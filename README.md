@@ -63,7 +63,7 @@ Gemini Web, and a GitHub token for private repositories and higher limits.
 Once published:
 
 ```sh
-pi-roam plugin install npm:pi-roam-websearch
+pi-roam plugin install npm:@xmbshwll/pi-roam-websearch
 ```
 
 Or from a checkout:
