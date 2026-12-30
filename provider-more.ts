@@ -416,7 +416,7 @@ export async function searchKeenable(
 			headers: {
 				Accept: "application/json",
 				"Content-Type": "application/json",
-				"X-Keenable-Title": "pi-roam-web-search",
+				"X-Keenable-Title": "pi-roam-websearch",
 				...(apiKey === undefined ? {} : { "X-API-Key": apiKey }),
 			},
 			body: JSON.stringify({

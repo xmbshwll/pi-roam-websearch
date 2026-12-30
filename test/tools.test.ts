@@ -57,7 +57,7 @@ describe("search tool", () => {
 		const text = reply.output[0]!.text;
 		assert.match(text, /"pi roam" · Exa — 2 result\(s\)/);
 		assert.match(text, /1\. Pi Roam\n {3}https:\/\/pi\.dev\/roam\n {3}An agentic OS\./);
-		assert.match(text, /responseId: [\w-]+ — call xmbshwll__web_search__tools__content/);
+		assert.match(text, /responseId: [\w-]+ — call pi_roam_websearch__tools__content/);
 		const value = reply.structuredOutput as {
 			responseId: string;
 			queries: { provider?: string; results: unknown[] }[];
@@ -112,7 +112,7 @@ describe("fetch tool", () => {
 		const reply = await run(tool, { url: "https://pi.dev/long" });
 		const text = reply.output[0]!.text;
 		assert.equal(text.includes("abcdefghij".repeat(60)), false);
-		assert.match(text, /\[…cut; read the rest with xmbshwll__web_search__tools__content\]/);
+		assert.match(text, /\[…cut; read the rest with pi_roam_websearch__tools__content\]/);
 		assert.equal((reply.structuredOutput as { urls: { content: string }[] }).urls[0]!.content, long);
 	});
 
@@ -167,7 +167,7 @@ describe("content tool", () => {
 		assert.equal(value.more, true);
 		assert.match(
 			value.text,
-			/\[More: call xmbshwll__web_search__tools__content\(\{ responseId: "[\w-]+", queryIndex: 0, offset: 12, limit: 12 \}\)\]/,
+			/\[More: call pi_roam_websearch__tools__content\(\{ responseId: "[\w-]+", queryIndex: 0, offset: 12, limit: 12 \}\)\]/,
 		);
 	});
 
@@ -224,8 +224,8 @@ describe("content tool", () => {
 	});
 
 	it("reaches the tool's installed name", () => {
-		assert.equal(SEARCH_TOOL, "xmbshwll__web_search__tools__search");
-		assert.equal(CONTENT_TOOL, "xmbshwll__web_search__tools__content");
+		assert.equal(SEARCH_TOOL, "pi_roam_websearch__tools__search");
+		assert.equal(CONTENT_TOOL, "pi_roam_websearch__tools__content");
 	});
 });
 
@@ -273,7 +273,7 @@ describe("source_check tool", () => {
 		assert.match(reply.output[0]!.text, /responseId "[^"]+"/);
 		const { responseId } = reply.structuredOutput as { responseId: string; artifact: { type: string } };
 		assert.equal((reply.structuredOutput as { artifact: { type: string } }).artifact.type, "research");
-		assert.equal(SOURCE_CHECK_TOOL, "xmbshwll__web_search__tools__source_check");
+		assert.equal(SOURCE_CHECK_TOOL, "pi_roam_websearch__tools__source_check");
 
 		const content = contentTool(30_000);
 		const sliced = await run(content, { responseId, offset: 0, limit: 120 });

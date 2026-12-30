@@ -1,6 +1,6 @@
 // A small MCP client over HTTP (the Streamable HTTP transport): initialize, notifications/initialized, tools/list and
 // tools/call with JSON-RPC bodies, accepting JSON or SSE answers and an optional `mcp-session-id` header. Enough for the
-// Z.AI and Baizhi web-search MCP servers without pulling in the MCP SDK.
+// Z.AI and Baizhi web search MCP servers without pulling in the MCP SDK.
 
 import { netFetch } from "./net.ts";
 import { isRecord, withTimeout } from "./provider-kit.ts";
@@ -105,7 +105,7 @@ export async function mcpCallTool(
 				params: {
 					protocolVersion: "2025-03-26",
 					capabilities: {},
-					clientInfo: { name: options.client, version: "0.3.0" },
+					clientInfo: { name: options.client, version: "0.3.1" },
 				},
 			},
 			initId,

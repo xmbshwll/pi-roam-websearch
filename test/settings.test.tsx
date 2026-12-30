@@ -63,7 +63,7 @@ describe("the web search tools Settings part", () => {
 
 	it("saves the SearXNG URL on Enter and shows it normalized, refusing a bad one in place", async () => {
 		const { page, thing } = await opened();
-		const input = fieldOf("data-web-search-searxng");
+		const input = fieldOf("data-pi-roam-websearch-searxng");
 		await page.user.type(input, "ftp://bad.example");
 		await page.user.keyboard("{Enter}");
 		await waitFor(() =>
@@ -91,7 +91,7 @@ describe("the web search tools Settings part", () => {
 
 	it("saves an API key masked, marks its provider saved, and removes it again", async () => {
 		const { page } = await opened();
-		const input = fieldOf('data-web-search-key="brave"');
+		const input = fieldOf('data-pi-roam-websearch-key="brave"');
 		assert.equal(input.type, "password", "typed masked");
 		await page.user.type(input, "brave-secret-key");
 		await page.user.keyboard("{Enter}");

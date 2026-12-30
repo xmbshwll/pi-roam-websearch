@@ -76,9 +76,9 @@ describe("a session's web search tools", () => {
 			},
 			async () => {
 				const code = [
-					'const search = await tools.xmbshwll__web_search__tools__search({ query: "pi roam", provider: "duckduckgo" });',
-					'const page = await tools.xmbshwll__web_search__tools__fetch({ url: "https://93.184.216.34/page" });',
-					"const more = await tools.xmbshwll__web_search__tools__content({ responseId: page.responseId, urlIndex: 0, offset: 0, limit: 120 });",
+					'const search = await tools.pi_roam_websearch__tools__search({ query: "pi roam", provider: "duckduckgo" });',
+					'const page = await tools.pi_roam_websearch__tools__fetch({ url: "https://93.184.216.34/page" });',
+					"const more = await tools.pi_roam_websearch__tools__content({ responseId: page.responseId, urlIndex: 0, offset: 0, limit: 120 });",
 					"return { provider: search.queries[0].provider, first: search.queries[0].results[0].url, title: page.urls[0].title, found: more.found, excerpt: more.text.slice(0, 80) };",
 				].join("\n");
 				h.respond([
@@ -104,7 +104,7 @@ describe("a session's web search tools", () => {
 			},
 			async (calls) => {
 				const code =
-					'const page = await tools.xmbshwll__web_search__tools__fetch({ url: "http://localhost:9/secret" }); return { error: page.urls[0].error, content: page.urls[0].content };';
+					'const page = await tools.pi_roam_websearch__tools__fetch({ url: "http://localhost:9/secret" }); return { error: page.urls[0].error, content: page.urls[0].content };';
 				h.respond([
 					fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
 					fauxAssistantMessage([fauxText("Refused.")]),
@@ -124,8 +124,8 @@ describe("a session's web search tools", () => {
 			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
 			async () => {
 				const code = [
-					'const check = await tools.xmbshwll__web_search__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo" });',
-					'const more = await tools.xmbshwll__web_search__tools__content({ responseId: check.responseId, findText: "agentic" });',
+					'const check = await tools.pi_roam_websearch__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo" });',
+					'const more = await tools.pi_roam_websearch__tools__content({ responseId: check.responseId, findText: "agentic" });',
 					"return { status: check.artifact.claims[0].status, sources: check.artifact.sources.length, found: more.found, matches: more.matches.length };",
 				].join("\n");
 				h.respond([
@@ -147,7 +147,7 @@ describe("a session's web search tools", () => {
 			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
 			async () => {
 				const code = [
-					'const r = await tools.xmbshwll__web_search__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "summary-review" });',
+					'const r = await tools.pi_roam_websearch__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "summary-review" });',
 					"return { summary: r.summary, review: r.review, edited: r.reviewEdited, results: r.queries[0].results.length, queries: r.queries.length };",
 				].join("\n");
 				h.respond([
@@ -188,7 +188,7 @@ describe("a session's web search tools", () => {
 			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
 			async () => {
 				const autoCode = [
-					'const r = await tools.xmbshwll__web_search__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "auto-summary" });',
+					'const r = await tools.pi_roam_websearch__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "auto-summary" });',
 					"return { review: r.review, summary: r.summary };",
 				].join("\n");
 				h.respond([
@@ -198,7 +198,7 @@ describe("a session's web search tools", () => {
 						[
 							fauxToolCall("codemode", {
 								code: [
-									'const r = await tools.xmbshwll__web_search__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo", workflow: "summary-review" });',
+									'const r = await tools.pi_roam_websearch__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo", workflow: "summary-review" });',
 									"return { review: r.review, summary: r.artifact.summary, rationale: r.artifact.claims[0].rationale, sources: r.artifact.sources.length };",
 								].join("\n"),
 							}),

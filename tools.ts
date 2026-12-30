@@ -71,13 +71,13 @@ function oneOrMany(
 	verb: string,
 ): string[] {
 	if (single !== undefined && many !== undefined) {
-		throw invalid("args", `web-search: pass ${what} or ${plural}, not both`);
+		throw invalid("args", `pi-roam-websearch: pass ${what} or ${plural}, not both`);
 	}
 	const list = single !== undefined ? [single] : [...(many ?? [])];
-	if (list.length === 0) throw invalid("args", `web-search: pass ${what} or ${plural} (up to five) to ${verb}`);
-	if (list.length > 5) throw invalid("args", `web-search: at most five ${plural} per call`);
+	if (list.length === 0) throw invalid("args", `pi-roam-websearch: pass ${what} or ${plural} (up to five) to ${verb}`);
+	if (list.length > 5) throw invalid("args", `pi-roam-websearch: at most five ${plural} per call`);
 	const cleaned = list.map((entry) => entry.trim());
-	if (cleaned.some((entry) => entry.length === 0)) throw invalid("args", `web-search: a ${what} is blank`);
+	if (cleaned.some((entry) => entry.length === 0)) throw invalid("args", `pi-roam-websearch: a ${what} is blank`);
 	return cleaned;
 }
 
@@ -506,35 +506,38 @@ export function contentTool(maxInlineChars: number) {
 				return contentReply({ responseId: args.responseId, kind: "none", found: "none", text });
 			}
 			if (args.findText !== undefined && (args.offset !== undefined || args.limit !== undefined)) {
-				throw invalid("args", "web-search: findText cannot be combined with offset or limit");
+				throw invalid("args", "pi-roam-websearch: findText cannot be combined with offset or limit");
 			}
 			if (args.limit !== undefined && args.limit > maxInlineChars) {
-				throw invalid("args", `web-search: limit is at most ${maxInlineChars}; use offset to read the next piece`);
+				throw invalid(
+					"args",
+					`pi-roam-websearch: limit is at most ${maxInlineChars}; use offset to read the next piece`,
+				);
 			}
 			if (args.queryIndex !== undefined && args.query !== undefined) {
-				throw invalid("args", "web-search: pass queryIndex or query, not both");
+				throw invalid("args", "pi-roam-websearch: pass queryIndex or query, not both");
 			}
 			if (args.urlIndex !== undefined && args.url !== undefined) {
-				throw invalid("args", "web-search: pass urlIndex or url, not both");
+				throw invalid("args", "pi-roam-websearch: pass urlIndex or url, not both");
 			}
 			const hasQueryPicker = args.queryIndex !== undefined || args.query !== undefined;
 			const hasUrlPicker = args.urlIndex !== undefined || args.url !== undefined;
 			if (stored.kind === "search" && hasUrlPicker) {
 				throw invalid(
 					"args",
-					`web-search: responseId "${args.responseId}" holds search results; use queryIndex or query`,
+					`pi-roam-websearch: responseId "${args.responseId}" holds search results; use queryIndex or query`,
 				);
 			}
 			if (stored.kind === "fetch" && hasQueryPicker) {
 				throw invalid(
 					"args",
-					`web-search: responseId "${args.responseId}" holds fetched pages; use urlIndex or url`,
+					`pi-roam-websearch: responseId "${args.responseId}" holds fetched pages; use urlIndex or url`,
 				);
 			}
 			if (stored.kind === "source_check" && (hasQueryPicker || hasUrlPicker)) {
 				throw invalid(
 					"args",
-					`web-search: responseId "${args.responseId}" holds a source check; no picker: use offset/limit or findText`,
+					`pi-roam-websearch: responseId "${args.responseId}" holds a source check; no picker: use offset/limit or findText`,
 				);
 			}
 			return contentReply(readContent(stored, args, maxInlineChars));

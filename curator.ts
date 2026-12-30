@@ -43,7 +43,7 @@ function delay(ms: number): Promise<void> {
 }
 
 function reviewError(): Error {
-	return invalid("args", "web-search: no review is waiting");
+	return invalid("args", "pi-roam-websearch: no review is waiting");
 }
 
 /** The optional query fields a search answer or query carries, only where set. */
@@ -218,7 +218,7 @@ function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
 				const value = requireReview();
 				const query = value.queries.find((candidate) => candidate.id === queryId);
 				if (query === undefined || index >= query.results.length)
-					throw invalid("args", "web-search: no such result");
+					throw invalid("args", "pi-roam-websearch: no such result");
 				commit(
 					updateQuery(value, queryId, (found) => ({
 						...found,
@@ -270,7 +270,7 @@ function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
 			expire: async (_args, ctx) => finishReview("expired", ctx),
 			dismiss: async () => {
 				if (current !== null) {
-					if (current.status === "review") throw invalid("args", "web-search: the review is still waiting");
+					if (current.status === "review") throw invalid("args", "pi-roam-websearch: the review is still waiting");
 					commit(null);
 				}
 				return null;

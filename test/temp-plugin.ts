@@ -43,7 +43,7 @@ export const RUNTIME_PACKAGES = [
 
 /** Copies the plugin (facets, manifest, package.json and runtime dependencies) into a new temporary folder. */
 export async function copyPlugin(): Promise<string> {
-	const dir = await mkdtemp(join(tmpdir(), "pi-roam-web-search-plugin-"));
+	const dir = await mkdtemp(join(tmpdir(), "pi-roam-websearch-plugin-"));
 	for (const name of await readdir(ROOT)) {
 		if (/\.(ts|tsx)$/.test(name) || ["plugin.json", "package.json", "README.md", "CHANGELOG.md"].includes(name)) {
 			await cp(join(ROOT, name), join(dir, name));

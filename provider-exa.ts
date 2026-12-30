@@ -121,7 +121,7 @@ async function searchExaApi(query: string, options: SearchOptions, apiKey: strin
 			headers: {
 				"x-api-key": apiKey,
 				"Content-Type": "application/json",
-				"x-exa-integration": "pi-roam-web-search",
+				"x-exa-integration": "pi-roam-websearch",
 			},
 			body: JSON.stringify({ ...exaSearchArgs(query, options), contents: { highlights: true } }),
 		},
@@ -151,7 +151,7 @@ async function callExaMcp(toolName: string, args: Record<string, unknown>, signa
 			headers: {
 				"Content-Type": "application/json",
 				Accept: "application/json, text/event-stream",
-				"x-exa-source": "pi-roam-web-search",
+				"x-exa-source": "pi-roam-websearch",
 			},
 			body,
 			signal: deadline,

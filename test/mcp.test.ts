@@ -31,7 +31,7 @@ describe("the MCP server", () => {
 			result?: { protocolVersion?: string; serverInfo?: { name?: string }; capabilities?: { tools?: unknown } };
 		};
 		assert.equal(init.result?.protocolVersion, "2025-03-26");
-		assert.equal(init.result?.serverInfo?.name, "pi-roam-web-search");
+		assert.equal(init.result?.serverInfo?.name, "pi-roam-websearch");
 		assert.deepEqual(init.result?.capabilities, { tools: { listChanged: false } });
 		const list = responses.find((response) => response.id === 2) as { result?: { tools?: { name: string }[] } };
 		assert.deepEqual(

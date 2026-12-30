@@ -458,7 +458,7 @@ async function readCookiesThroughBrowser(
 	if (!existsSync(localState) || dbPath === undefined) {
 		return { ok: false, error: `${config.name}'s Local State or cookie database is missing` };
 	}
-	const dir = mkdtempSync(join(tmpdir(), "pi-roam-web-search-browser-"));
+	const dir = mkdtempSync(join(tmpdir(), "pi-roam-websearch-browser-"));
 	const profileName = basename(profilePath);
 	let child: ReturnType<typeof spawn> | undefined;
 	try {
@@ -530,7 +530,7 @@ type RowsRead = { version: number; rows: CookieRow[] };
 
 /** Copies a cookie database to a temporary folder, reads its schema version and Google rows, and cleans up. */
 function readCookieRows(dbPath: string): RowsRead {
-	const dir = mkdtempSync(join(tmpdir(), "pi-roam-web-search-cookies-"));
+	const dir = mkdtempSync(join(tmpdir(), "pi-roam-websearch-cookies-"));
 	try {
 		const dbCopy = join(dir, "Cookies");
 		copyFileSync(dbPath, dbCopy);

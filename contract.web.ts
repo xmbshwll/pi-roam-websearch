@@ -2,7 +2,7 @@
 
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 
-const webSearchWeb = plugin("xmbshwll.web-search");
+const webSearchWeb = plugin("pi-roam-websearch");
 
 /** The Web Search review pane, a side entry of `SessionParts` for session `session`'s curator draft. */
 export const CuratorPane = webSearchWeb.sidePart<undefined>("curator");

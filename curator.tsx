@@ -48,7 +48,7 @@ export function CuratorHeader({ session }: SessionPartProps) {
 	const draft = hold.held.data.draft;
 	if (draft === null || draft.status !== "review") return null;
 	return (
-		<Button data-web-search-curator-open="" hierarchy="secondary" onClick={() => side.open(CuratorPane)}>
+		<Button data-pi-roam-websearch-curator-open="" hierarchy="secondary" onClick={() => side.open(CuratorPane)}>
 			{t("curatorHeader")}
 		</Button>
 	);
@@ -69,7 +69,7 @@ export function CuratorPaneView({ session }: SidePartProps<undefined>) {
 			const { draft, history } = hold.held.data;
 			if (draft === null) {
 				return (
-					<Stack data-web-search-curator="" gap="small">
+					<Stack data-pi-roam-websearch-curator="" gap="small">
 						<Text>{t("curatorEmpty")}</Text>
 						<CuratorHistoryList history={history} />
 					</Stack>
@@ -172,16 +172,16 @@ export function CuratorPanel({
 		setQuery("");
 	};
 	return (
-		<Stack data-web-search-curator={draft.status} gap="small">
+		<Stack data-pi-roam-websearch-curator={draft.status} gap="small">
 			<Stack direction="row" gap="small">
-				<Text data-web-search-curator-status="">{t(STATUS_KEYS[draft.status])}</Text>
+				<Text data-pi-roam-websearch-curator-status="">{t(STATUS_KEYS[draft.status])}</Text>
 				<Text>{t("curatorQueryCount", draft.queries.length)}</Text>
 			</Stack>
 			{done ? (
 				<Stack gap="small">
 					<Text>{t("curatorSummary")}</Text>
-					<Text data-web-search-curator-final="">{draft.summary}</Text>
-					<Button data-web-search-curator-dismiss="" hierarchy="tertiary" onClick={() => onDismiss?.()}>
+					<Text data-pi-roam-websearch-curator-final="">{draft.summary}</Text>
+					<Button data-pi-roam-websearch-curator-dismiss="" hierarchy="tertiary" onClick={() => onDismiss?.()}>
 						{t("curatorDismiss")}
 					</Button>
 				</Stack>
@@ -190,17 +190,17 @@ export function CuratorPanel({
 					{draft.queries.map((each) => (
 						<CuratorQueryCard key={each.id} onToggleResult={onToggleResult} query={each} />
 					))}
-					<Stack direction="row" gap="xSmall" data-web-search-curator-add="">
+					<Stack direction="row" gap="xSmall" data-pi-roam-websearch-curator-add="">
 						<Input
 							aria-label={t("curatorAddPlaceholder")}
-							data-web-search-curator-query-input=""
+							data-pi-roam-websearch-curator-query-input=""
 							onChange={(event) => setQuery(event.target.value)}
 							placeholder={t("curatorAddPlaceholder")}
 							value={query}
 						/>
 						<select
 							aria-label={t("curatorProviderLabel")}
-							data-web-search-curator-provider=""
+							data-pi-roam-websearch-curator-provider=""
 							onChange={(event) => setProvider(event.target.value as ProviderChoice)}
 							value={provider}
 						>
@@ -211,7 +211,7 @@ export function CuratorPanel({
 							))}
 						</select>
 						<Button
-							data-web-search-curator-add-button=""
+							data-pi-roam-websearch-curator-add-button=""
 							disabled={pending || query.trim() === ""}
 							onClick={addQuery}
 						>
@@ -225,7 +225,7 @@ export function CuratorPanel({
 						</Text>
 						<TextArea
 							aria-label={t("curatorSummary")}
-							data-web-search-curator-summary=""
+							data-pi-roam-websearch-curator-summary=""
 							onBlur={() => {
 								if (summary !== draft.summary) onSaveSummary?.(summary);
 							}}
@@ -234,7 +234,7 @@ export function CuratorPanel({
 							value={summary}
 						/>
 						<Button
-							data-web-search-curator-regenerate=""
+							data-pi-roam-websearch-curator-regenerate=""
 							disabled={pending || draft.regenerateRequested}
 							hierarchy="tertiary"
 							onClick={() => onRegenerate?.()}
@@ -243,11 +243,15 @@ export function CuratorPanel({
 						</Button>
 					</Stack>
 					<Stack direction="row" gap="xSmall">
-						<Button data-web-search-curator-approve="" disabled={pending} onClick={() => onSubmit?.(summary)}>
+						<Button
+							data-pi-roam-websearch-curator-approve=""
+							disabled={pending}
+							onClick={() => onSubmit?.(summary)}
+						>
 							{t("curatorApprove")}
 						</Button>
 						<Button
-							data-web-search-curator-cancel=""
+							data-pi-roam-websearch-curator-cancel=""
 							disabled={pending}
 							hierarchy="tertiary"
 							onClick={() => onCancel?.()}
@@ -268,10 +272,10 @@ function CuratorHistoryList({ history }: { readonly history: readonly CuratorHis
 	const { t } = useMessages(messages);
 	if (history.length === 0) return null;
 	return (
-		<Stack data-web-search-curator-history="" gap="xSmall">
+		<Stack data-pi-roam-websearch-curator-history="" gap="xSmall">
 			<Text>{t("curatorHistory")}</Text>
 			{history.map((entry) => (
-				<Stack key={entry.id} data-web-search-curator-history-entry={entry.id} gap="xxSmall">
+				<Stack key={entry.id} data-pi-roam-websearch-curator-history-entry={entry.id} gap="xxSmall">
 					<Stack direction="row" gap="small">
 						<Text>{t(HISTORY_KEYS[entry.status])}</Text>
 						<Text>{t("curatorQueryCount", entry.queries.length)}</Text>
@@ -296,7 +300,7 @@ function CuratorQueryCard({
 	const provider = providerLabel(query.provider);
 	const waiting = query.status === "pending" || query.status === "searching";
 	return (
-		<Stack data-web-search-curator-query={query.id} gap="xxSmall">
+		<Stack data-pi-roam-websearch-curator-query={query.id} gap="xxSmall">
 			<Stack direction="row" gap="small">
 				<Text>{query.query}</Text>
 				{provider === "" ? null : <Text>{provider}</Text>}
@@ -309,7 +313,7 @@ function CuratorQueryCard({
 					<Text>{t("curatorSelected", selected, query.results.length)}</Text>
 					{query.answer !== undefined && query.answer.trim() !== "" ? <Text>{query.answer}</Text> : null}
 					{query.error !== undefined && query.results.length === 0 ? (
-						<Text data-web-search-curator-error="">{query.error}</Text>
+						<Text data-pi-roam-websearch-curator-error="">{query.error}</Text>
 					) : null}
 					{query.results.length === 0 && query.error === undefined ? <Text>{t("curatorNoResults")}</Text> : null}
 					{query.results.map((result, index) => (
@@ -317,13 +321,13 @@ function CuratorQueryCard({
 							<Checkbox.Root
 								aria-label={result.title || result.url}
 								checked={result.selected}
-								data-web-search-curator-result={`${query.id}:${index}`}
+								data-pi-roam-websearch-curator-result={`${query.id}:${index}`}
 								onCheckedChange={(checked) => onToggleResult?.(query.id, index, checked === true)}
 							>
 								<Checkbox.Indicator>✓</Checkbox.Indicator>
 							</Checkbox.Root>
 							<Stack gap="xxSmall">
-								<a data-web-search-curator-link="" href={result.url} rel="noreferrer" target="_blank">
+								<a data-pi-roam-websearch-curator-link="" href={result.url} rel="noreferrer" target="_blank">
 									{result.title || result.url}
 								</a>
 								{result.snippet === "" ? null : <Text>{result.snippet}</Text>}

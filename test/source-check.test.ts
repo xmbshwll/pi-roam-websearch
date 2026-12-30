@@ -192,7 +192,7 @@ describe("formatSourceCheck", () => {
 		);
 		const text = formatSourceCheck(artifact, {
 			responseId: "r123",
-			contentTool: "xmbshwll__web_search__tools__content",
+			contentTool: "pi_roam_websearch__tools__content",
 		});
 		assert.match(text, /^# Source check: Pi Roam is an agentic OS/);
 		assert.match(text, /\*\*Status:\*\* unclear \(confidence 0\.30\)/);
@@ -200,6 +200,6 @@ describe("formatSourceCheck", () => {
 		assert.match(text, /1\. \[unknown\] Pi Roam/);
 		assert.match(text, /- p-1-0: Pi Roam is an agentic operating system\./);
 		assert.match(text, /## Errors\n- other: boom/);
-		assert.match(text, /responseId "r123".*xmbshwll__web_search__tools__content/);
+		assert.match(text, /responseId "r123".*pi_roam_websearch__tools__content/);
 	});
 });

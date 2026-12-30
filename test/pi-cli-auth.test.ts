@@ -53,7 +53,7 @@ describe("Pi CLI sign-ins outside sessions", () => {
 	const previousLog = process.env.FAKE_PI_LOG;
 
 	before(() => {
-		dir = mkdtempSync(join(tmpdir(), "pi-roam-web-search-cli-auth-"));
+		dir = mkdtempSync(join(tmpdir(), "pi-roam-websearch-cli-auth-"));
 		fakePi = join(dir, "pi");
 		log = join(dir, "calls.log");
 		writeFileSync(fakePi, FAKE_PI);

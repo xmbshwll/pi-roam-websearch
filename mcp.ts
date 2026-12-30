@@ -5,7 +5,7 @@
 // SEARXNG_BASE_URL, WEB_SEARCH_PROVIDER, WEB_SEARCH_PROXY, …), the network work uses the same pure modules as the
 // plugin, and full answers are kept in process memory by responseId. OpenAI Codex and Kimi Code also use the Pi CLI's
 // sign-ins through `pi auth` (`PI_ROAM_MCP_PI_BIN` overrides the CLI path). Local file paths are refused unless
-// PI_ROAM_MCP_ALLOW_LOCAL=1. Run: `node mcp.ts` or install the package and run `pi-roam-web-search-mcp`.
+// PI_ROAM_MCP_ALLOW_LOCAL=1. Run: `node mcp.ts` or install the package and run `pi-roam-websearch-mcp`.
 
 import { createInterface } from "node:readline";
 import { ResponseCache, type StoredItem } from "./cache.ts";
@@ -26,7 +26,7 @@ import {
 } from "./source-check.ts";
 import { summarizeSearch } from "./summary.ts";
 
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 const cache = new ResponseCache();
 
 const KEY_ENV: Record<KeyedProvider, string> = {
@@ -77,7 +77,7 @@ function customFromEnv(): ReturnType<typeof parseCustomSearchConfigs> {
 	try {
 		return parseCustomSearchConfigs(text);
 	} catch (err) {
-		process.stderr.write(`pi-roam-web-search-mcp: CUSTOM_SEARCH_PROVIDERS ignored: ${errorMessage(err)}\n`);
+		process.stderr.write(`pi-roam-websearch-mcp: CUSTOM_SEARCH_PROVIDERS ignored: ${errorMessage(err)}\n`);
 		return {};
 	}
 }
@@ -494,7 +494,7 @@ async function handle(message: Json): Promise<void> {
 			result: {
 				protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2024-11-05",
 				capabilities: { tools: { listChanged: false } },
-				serverInfo: { name: "pi-roam-web-search", version: VERSION },
+				serverInfo: { name: "pi-roam-websearch", version: VERSION },
 			},
 		});
 		return;
@@ -541,4 +541,4 @@ input.on("line", (line) => {
 		}
 	});
 });
-process.stderr.write(`pi-roam-web-search-mcp ${VERSION} ready on stdio\n`);
+process.stderr.write(`pi-roam-websearch-mcp ${VERSION} ready on stdio\n`);

@@ -4,4 +4,4 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
 
 // The maker of the plugin's names.
-export const webSearchPlugin = plugin("xmbshwll.web-search");
+export const webSearchPlugin = plugin("pi-roam-websearch");

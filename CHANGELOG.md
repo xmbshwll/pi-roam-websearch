@@ -1,3 +1,14 @@
+## [0.3.1]
+
+### Added
+
+- **Pi sign-ins in the standalone MCP server**: `openai-codex` and `kimi-coding` now work outside Pi Roam sessions. The MCP server asks the Pi CLI for an OAuth bearer token (`pi auth print-bearer-token`), using the `~/.pi/agent/auth.json` sign-ins from `pi auth login openai-codex` / `pi auth login kimi-coding`, and discovers available sign-ins with `pi auth check`. `PI_ROAM_MCP_PI_BIN` overrides the CLI path.
+
+### Changed
+
+- **Generic naming**: the plugin is now `pi-roam-websearch`, its agent tools are `pi_roam_websearch__tools__*`, and the npm package is `pi-roam-websearch`; author- and repository-specific metadata was removed so anyone can install and publish it.
+- **README**: rewritten as a concise, user-oriented guide covering what the plugin offers, the tools, providers, settings, install and the standalone MCP server.
+
 ## [0.3.0]
 
 ### Added
@@ -5,7 +16,7 @@
 - **Automatic review for `auto-summary`**: Settings → **Review auto-summary results** (`reviewSummaries`, on by default) makes `workflow: "auto-summary"` open the **Web Search review** pane inside a session just like `summary-review`; turning it off returns the summary immediately. The settings value schema is v7 and migrates older values, defaulting `reviewSummaries` to on.
 - **Persisted review history**: the curator store keeps the last 20 finished reviews per session in a persisted Chord document (`CuratorHistoryDoc` / `CuratorHistoryStore`), surviving reloads and server restarts; the pane lists them under **Past reviews** with status, query count and summary.
 - **Reviewing `source_check` claims in the pane**: `source_check` accepts `workflow: "summary-review"`; the claim opens in the pane, the person edits the rationale and keeps or drops sources, and approving rewrites the artifact's claim rationale, sources, passages (ranks renumbered) and summary, returning `review`/`reviewEdited`.
-- **Pi sign-ins in the standalone MCP server**: `openai-codex` and `kimi-coding` now work outside Pi Roam sessions. The MCP server asks the Pi CLI for an OAuth bearer token (`pi auth print-bearer-token`), using the `~/.pi/agent/auth.json` sign-ins from `pi auth login openai-codex` / `pi auth login kimi-coding`, and discovers available sign-ins with `pi auth check`. `PI_ROAM_MCP_PI_BIN` overrides the CLI path.
+
 ### Changed
 
 - **Simplification pass across 0.2.0 modules**: shared provider helpers (`clip`, `httpUrl`, `mapResultEntries`, `recencyPhrase`, `responsesWebSearchTool`, `hasGeminiAccess`), shared evidence-source collection for server and MCP source checks, curator/server/UI helpers, and cleaner error/page paths; the standalone MCP server imports the summary module statically so it bundles cleanly. Custom provider names now reserve every built-in provider id, and source checks cap collected evidence at 20 sources.
@@ -30,10 +41,10 @@
 - **GitHub reading**: repository URLs return metadata, README and a file tree; `/blob/` URLs return the file; `/tree/` URLs list a folder; issue and pull request URLs return the post with its comments. A GitHub token in Settings (or `GITHUB_TOKEN`/`GH_TOKEN`/`gh auth token`) raises API limits and reaches private repositories.
 - **YouTube**: a timestamped transcript built from the watch page's caption tracks without a key, or with `prompt` and a Gemini API key (or Gemini Web cookies) Gemini's answer about the video.
 - **Images**: direct image URLs (PNG, JPEG, GIF, WebP) come back as an image block beside the text, with pixel size read from the bytes; `raw` mode still refuses them.
-- **`source_check` tool** (new switch, `xmbshwll__web_search__tools__source_check`): gathers evidence for a claim (up to eight queries, at most 20 deduplicated sources, optional reading of the top five pages) and returns a research artifact with sources, passages with exact offsets and SHA-256 hashes, and an assessment (never automated: `unclear` or `missing-evidence`); the JSON artifact is stored by `responseId` for the content tool.
+- **`source_check` tool** (new switch, `pi_roam_websearch__tools__source_check`): gathers evidence for a claim (up to eight queries, at most 20 deduplicated sources, optional reading of the top five pages) and returns a research artifact with sources, passages with exact offsets and SHA-256 hashes, and an assessment (never automated: `unclear` or `missing-evidence`); the JSON artifact is stored by `responseId` for the content tool.
 - **Local files and local video**: `fetch` accepts local paths (`/…`, `~/…`, `file://…`) only where the session's agents hold Work on This device: images as image blocks, text, PDFs, and videos with `prompt` through the Gemini Files API (upload, wait for ACTIVE, generateContent). The standalone MCP server refuses local paths unless `PI_ROAM_MCP_ALLOW_LOCAL=1`.
 - **Google ADC auth** for Gemini API calls: `authorized_user` refresh-token grants or `service_account` JWT-bearer grants from `GOOGLE_APPLICATION_CREDENTIALS` / gcloud's application_default_credentials.json when no Gemini API key is saved.
-- **Standalone MCP server**: `mcp.ts` (npm bin `pi-roam-web-search-mcp`) speaks newline-delimited JSON-RPC over stdio for other agents: `web_search`, `fetch_content`, `get_search_content`, `source_check`; configured by environment variables (OPENAI_API_KEY, GEMINI_API_KEY, BRAVE_API_KEY, SEARXNG_BASE_URL, WEB_SEARCH_PROVIDER, WEB_SEARCH_PROXY, SSRF_ALLOW_RANGES, CUSTOM_SEARCH_PROVIDERS, …).
+- **Standalone MCP server**: `mcp.ts` (npm bin `pi-roam-websearch-mcp`) speaks newline-delimited JSON-RPC over stdio for other agents: `web_search`, `fetch_content`, `get_search_content`, `source_check`; configured by environment variables (OPENAI_API_KEY, GEMINI_API_KEY, BRAVE_API_KEY, SEARXNG_BASE_URL, WEB_SEARCH_PROVIDER, WEB_SEARCH_PROXY, SSRF_ALLOW_RANGES, CUSTOM_SEARCH_PROVIDERS, …).
 - Settings and keys value schemas carry migrations from 0.1.0, so updating needs no manual step.
 
 ### Changed
@@ -48,8 +59,8 @@
 ### Added
 
 - First version, adapted from [pi-web-access](https://github.com/nicobailon/pi-web-access) (MIT, (c) Nico Bailon).
-- The web search tools kind (`xmbshwll.web-search.tools`, seeded in Pi, overridable per place) with the agent tools
-  `search`, `fetch` and `content` (behind code mode as `xmbshwll__web_search__tools__search`, `__fetch`, `__content`),
+- The web search tools kind (`pi-roam-websearch.tools`, seeded in Pi, overridable per place) with the agent tools
+  `search`, `fetch` and `content` (behind code mode as `pi_roam_websearch__tools__search`, `__fetch`, `__content`),
   one switch each plus `manage`, and its own tools `make`, `config`, `switch` and `configure`.
 - Search across Exa (API key or its free MCP endpoint), Brave Search, Tavily, Perplexity, Jina, Firecrawl, a
   configured SearXNG instance and keyless DuckDuckGo, with an `auto` chain that falls through when a provider fails or

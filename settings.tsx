@@ -166,11 +166,11 @@ function MakeForm({ blocked, onState, prefill, start }: Props & { readonly start
 	return (
 		<>
 			<RowNote>{t("toolsNote")}</RowNote>
-			<RowList data={{ "data-web-search-make": "" }}>
+			<RowList data={{ "data-pi-roam-websearch-make": "" }}>
 				{WEB_SEARCH_TOOLS.map((tool) => (
 					<CheckRow
 						checked={!fields.disabled.includes(tool)}
-						data={{ "data-web-search-switch": tool }}
+						data={{ "data-pi-roam-websearch-switch": tool }}
 						description={TOOL_NOTES[tool] === undefined ? undefined : t(TOOL_NOTES[tool])}
 						key={tool}
 						label={t(TOOL_LABELS[tool])}
@@ -182,7 +182,7 @@ function MakeForm({ blocked, onState, prefill, start }: Props & { readonly start
 					/>
 				))}
 			</RowList>
-			<RowList data={{ "data-web-search-make-provider": "" }}>
+			<RowList data={{ "data-pi-roam-websearch-make-provider": "" }}>
 				<ProviderPick
 					blocked={blocked}
 					value={fields.provider}
@@ -230,7 +230,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 		return null;
 	const advancedSettings = [
 		{
-			dataKey: "data-web-search-proxy",
+			dataKey: "data-pi-roam-websearch-proxy",
 			field: "proxy",
 			label: t("proxyLabel"),
 			note: t("proxyNote"),
@@ -238,7 +238,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: proxy,
 		},
 		{
-			dataKey: "data-web-search-ssrf",
+			dataKey: "data-pi-roam-websearch-ssrf",
 			field: "ssrfAllowRanges",
 			label: t("ssrfLabel"),
 			note: t("ssrfNote"),
@@ -246,7 +246,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: ssrfAllowRanges,
 		},
 		{
-			dataKey: "data-web-search-cloudflare",
+			dataKey: "data-pi-roam-websearch-cloudflare",
 			field: "cloudflareAccountId",
 			label: t("cloudflareAccountLabel"),
 			note: t("cloudflareAccountNote"),
@@ -254,7 +254,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: cloudflareAccountId,
 		},
 		{
-			dataKey: "data-web-search-ninerouter",
+			dataKey: "data-pi-roam-websearch-ninerouter",
 			field: "ninerouterUrl",
 			label: t("ninerouterLabel"),
 			note: t("ninerouterNote"),
@@ -262,7 +262,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: ninerouterUrl,
 		},
 		{
-			dataKey: "data-web-search-degoog",
+			dataKey: "data-pi-roam-websearch-degoog",
 			field: "degoogUrl",
 			label: t("degoogLabel"),
 			note: t("degoogNote"),
@@ -270,7 +270,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: degoogUrl,
 		},
 		{
-			dataKey: "data-web-search-custom",
+			dataKey: "data-pi-roam-websearch-custom",
 			field: "customSearchProviders",
 			label: t("customProvidersLabel"),
 			note: t("customProvidersNote"),
@@ -278,7 +278,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: customSearchProviders,
 		},
 		{
-			dataKey: "data-web-search-base-urls",
+			dataKey: "data-pi-roam-websearch-base-urls",
 			field: "providerBaseUrls",
 			label: t("providerBaseUrlsLabel"),
 			note: t("providerBaseUrlsNote"),
@@ -286,7 +286,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			value: providerBaseUrls,
 		},
 		{
-			dataKey: "data-web-search-browser-cookies",
+			dataKey: "data-pi-roam-websearch-browser-cookies",
 			field: "browserCookies",
 			label: t("browserCookiesLabel"),
 			note: t("browserCookiesNote"),
@@ -302,13 +302,13 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 		readonly value: string;
 	}[];
 	return (
-		<Stack data-web-search-settings gap="xxSmall">
+		<Stack data-pi-roam-websearch-settings gap="xxSmall">
 			<RowNote>{t("toolsNote")}</RowNote>
 			<SwitchRows disabled={disabled} edit={edit} held={held} />
-			<RowList data={{ "data-web-search-settings": "" }}>
+			<RowList data={{ "data-pi-roam-websearch-settings": "" }}>
 				<ProviderRow edit={edit} held={held} provider={provider} />
 				<TextSettingRow
-					dataKey="data-web-search-searxng"
+					dataKey="data-pi-roam-websearch-searxng"
 					edit={edit}
 					field="searxngUrl"
 					held={held}
@@ -325,7 +325,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			</RowList>
 			<RowHeading>{t("keysHeading")}</RowHeading>
 			<RowNote>{t("keysNote")}</RowNote>
-			<RowList data={{ "data-web-search-keys": "" }}>
+			<RowList data={{ "data-pi-roam-websearch-keys": "" }}>
 				{SECRET_NAMES.map((keyedProvider) => (
 					<KeyRows
 						edit={edit}
@@ -410,11 +410,11 @@ function SwitchRows({
 			? undefined
 			: (tool: WebSearchSwitch, on: boolean) => void action.run((ctx) => edit.switchTool({ tool, on }, ctx));
 	return (
-		<RowList data={{ "data-web-search-switches": "" }}>
+		<RowList data={{ "data-pi-roam-websearch-switches": "" }}>
 			{WEB_SEARCH_TOOLS.map((tool) => (
 				<SwitchRow
 					checked={!disabled.includes(tool)}
-					data={{ "data-web-search-switch": tool }}
+					data={{ "data-pi-roam-websearch-switch": tool }}
 					description={TOOL_NOTES[tool] === undefined ? undefined : t(TOOL_NOTES[tool])}
 					disabled={action.pending}
 					key={tool}
@@ -444,7 +444,7 @@ function ProviderRow({
 		<>
 			<ProviderPick
 				blocked={action.pending}
-				data={{ "data-web-search-provider": "" }}
+				data={{ "data-pi-roam-websearch-provider": "" }}
 				description={t("providerNote")}
 				value={provider}
 				onPick={
@@ -476,7 +476,7 @@ function ReviewSummariesRow({
 		<>
 			<SwitchRow
 				checked={value}
-				data={{ "data-web-search-review-summaries": "" }}
+				data={{ "data-pi-roam-websearch-review-summaries": "" }}
 				description={t("reviewSummariesNote")}
 				disabled={action.pending || edit === undefined}
 				label={t("reviewSummariesLabel")}
@@ -558,7 +558,7 @@ function LimitSetting({ value, edit, held }: { readonly value: number; readonly 
 	return (
 		<>
 			<LimitRow
-				data={{ "data-web-search-chars": "" }}
+				data={{ "data-pi-roam-websearch-chars": "" }}
 				format={(count) => t("chars", count)}
 				label={t("maxInlineCharsLabel")}
 				onPick={
@@ -601,7 +601,7 @@ function KeyRows({
 	return (
 		<>
 			<InputRow
-				data={{ "data-web-search-key": provider }}
+				data={{ "data-pi-roam-websearch-key": provider }}
 				description={saved ? t("keySaved") : t("keyNotSet")}
 				label={t(KEY_LABELS[provider])}
 				placeholder={saved ? t("keySavedPlaceholder") : t("keyPlaceholder")}

@@ -85,7 +85,7 @@ const WebSearchSettings = webSearchPlugin.thingValue(WebSearchToolsKind, "settin
 	// falls back to auto.
 	migrate: (old, from) => {
 		if (!Number.isInteger(from) || from < 1 || from > 6) {
-			throw new Error(`web-search: unsupported settings version ${from}`);
+			throw new Error(`pi-roam-websearch: unsupported settings version ${from}`);
 		}
 		const record = isRecord(old) ? old : {};
 		const switches = Array.isArray(record.disabled)
@@ -164,7 +164,7 @@ const WebSearchKeys = webSearchPlugin.thingValue(WebSearchToolsKind, "keys", {
 	// Versions 2–4 added providers' keys and the GitHub token: an older value keeps the tokens it had.
 	migrate: (old, from) => {
 		if (!Number.isInteger(from) || from < 1 || from > 3)
-			throw new Error(`web-search: unsupported keys version ${from}`);
+			throw new Error(`pi-roam-websearch: unsupported keys version ${from}`);
 		const record = isRecord(old) ? old : {};
 		const out: Record<string, string> = {};
 		for (const name of SECRET_NAMES) {
@@ -189,7 +189,10 @@ function checkedSearxngUrl(value: string): string {
 	if (trimmed === "") return "";
 	const normalized = normalizeSearxngUrl(trimmed);
 	if (normalized === null) {
-		throw invalid("args", `web-search: "${trimmed.slice(0, 120)}" is not an http(s) URL of a SearXNG instance`);
+		throw invalid(
+			"args",
+			`pi-roam-websearch: "${trimmed.slice(0, 120)}" is not an http(s) URL of a SearXNG instance`,
+		);
 	}
 	return normalized;
 }
@@ -205,7 +208,7 @@ function checkedEndpointUrl(value: string, label: string): string {
 		url = undefined;
 	}
 	if (url === undefined || (url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
-		throw invalid("args", `web-search: "${trimmed.slice(0, 120)}" is not an http(s) URL for ${label}`);
+		throw invalid("args", `pi-roam-websearch: "${trimmed.slice(0, 120)}" is not an http(s) URL for ${label}`);
 	}
 	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
@@ -214,7 +217,7 @@ function checkedEndpointUrl(value: string, label: string): string {
 function checkedProxy(value: string): string {
 	const trimmed = value.trim();
 	if (!validProxyUrl(trimmed)) {
-		throw invalid("args", `web-search: "${trimmed.slice(0, 120)}" is not an http(s) proxy URL`);
+		throw invalid("args", `pi-roam-websearch: "${trimmed.slice(0, 120)}" is not an http(s) proxy URL`);
 	}
 	return trimmed;
 }
@@ -229,7 +232,7 @@ function checkedAllowRanges(value: string): string {
 	try {
 		parseAllowRanges(entries);
 	} catch (err) {
-		throw invalid("args", `web-search: ${err instanceof Error ? err.message : String(err)}`);
+		throw invalid("args", `pi-roam-websearch: ${err instanceof Error ? err.message : String(err)}`);
 	}
 	return entries.join(", ");
 }
@@ -240,7 +243,7 @@ function checkedCustomSearch(value: string): string {
 	try {
 		parseCustomSearchConfigs(value);
 	} catch (err) {
-		throw invalid("args", `web-search: ${err instanceof Error ? err.message : String(err)}`);
+		throw invalid("args", `pi-roam-websearch: ${err instanceof Error ? err.message : String(err)}`);
 	}
 	return value.trim();
 }
@@ -255,28 +258,29 @@ function checkedProviderBaseUrls(value: string): string {
 	} catch (err) {
 		throw invalid(
 			"args",
-			`web-search: providerBaseUrls is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+			`pi-roam-websearch: providerBaseUrls is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
 		);
 	}
 	if (!isRecord(parsed))
-		throw invalid("args", "web-search: providerBaseUrls must be a JSON object of provider → base URL");
+		throw invalid("args", "pi-roam-websearch: providerBaseUrls must be a JSON object of provider → base URL");
 	const allowed = new Set([...Object.keys(PROVIDER_BASES), "x"]);
 	for (const [name, raw] of Object.entries(parsed)) {
 		if (!allowed.has(name)) {
 			throw invalid(
 				"args",
-				`web-search: providerBaseUrls.${name} is not a provider (known: ${[...allowed].join(", ")})`,
+				`pi-roam-websearch: providerBaseUrls.${name} is not a provider (known: ${[...allowed].join(", ")})`,
 			);
 		}
-		if (typeof raw !== "string") throw invalid("args", `web-search: providerBaseUrls.${name} must be a URL string`);
+		if (typeof raw !== "string")
+			throw invalid("args", `pi-roam-websearch: providerBaseUrls.${name} must be a URL string`);
 		let url: URL;
 		try {
 			url = new URL(raw.trim());
 		} catch {
-			throw invalid("args", `web-search: providerBaseUrls.${name} is not an http(s) URL`);
+			throw invalid("args", `pi-roam-websearch: providerBaseUrls.${name} is not an http(s) URL`);
 		}
 		if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
-			throw invalid("args", `web-search: providerBaseUrls.${name} is not an http(s) URL`);
+			throw invalid("args", `pi-roam-websearch: providerBaseUrls.${name} is not an http(s) URL`);
 		}
 	}
 	return trimmed;
@@ -288,7 +292,7 @@ function checkedBrowserCookies(value: string): string {
 	if (!validBrowserCookiesSetting(trimmed)) {
 		throw invalid(
 			"args",
-			`web-search: "${trimmed.slice(0, 60)}" is not a browser-cookie setting (use on, or chrome, brave, arc, chromium, helium, optionally :<profile>)`,
+			`pi-roam-websearch: "${trimmed.slice(0, 60)}" is not a browser-cookie setting (use on, or chrome, brave, arc, chromium, helium, optionally :<profile>)`,
 		);
 	}
 	return trimmed;
@@ -313,9 +317,9 @@ function baseUrlsOf(text: string): Readonly<Record<string, string>> {
 /** Validates a pasted API key: non-blank, one line, not absurdly long. */
 function checkedKey(value: string): string {
 	const trimmed = value.trim();
-	if (trimmed === "") throw invalid("args", "web-search: the API key is blank");
-	if (/[\r\n]/.test(trimmed)) throw invalid("args", "web-search: an API key is one line, with no line breaks");
-	if (trimmed.length > 4_000) throw invalid("args", "web-search: the API key is longer than 4,000 characters");
+	if (trimmed === "") throw invalid("args", "pi-roam-websearch: the API key is blank");
+	if (/[\r\n]/.test(trimmed)) throw invalid("args", "pi-roam-websearch: an API key is one line, with no line breaks");
+	if (trimmed.length > 4_000) throw invalid("args", "pi-roam-websearch: the API key is longer than 4,000 characters");
 	return trimmed;
 }
 
@@ -493,7 +497,8 @@ export default defineFacet((host) => {
 				queryOptions: QueryOptions,
 				summaryOptions: SummaryOptions,
 			): Promise<CuratorReviewOutcome> => {
-				if (ctx.principal?.kind !== "worker") throw invalid("args", "web-search: a review needs a session worker");
+				if (ctx.principal?.kind !== "worker")
+					throw invalid("args", "pi-roam-websearch: a review needs a session worker");
 				const store = await ctx.get(CuratorStore, { session: ctx.principal.session });
 				try {
 					return await runCuratorReview(store, ctx, {
@@ -504,7 +509,7 @@ export default defineFacet((host) => {
 						search: async (query, provider) => {
 							const [answer] = await searchQueries([query], queryOptions, config, provider);
 							return answer === undefined
-								? { query, results: [], error: "web-search: no search answer" }
+								? { query, results: [], error: "pi-roam-websearch: no search answer" }
 								: toContractAnswer(answer);
 						},
 						summarize: async (selected) => {
@@ -790,7 +795,10 @@ export default defineFacet((host) => {
 				try {
 					return check(value);
 				} catch (err) {
-					throw invalid("args", `web-search: ${field}: ${err instanceof Error ? err.message : String(err)}`);
+					throw invalid(
+						"args",
+						`pi-roam-websearch: ${field}: ${err instanceof Error ? err.message : String(err)}`,
+					);
 				}
 			};
 			await WebSearchSettings.start(

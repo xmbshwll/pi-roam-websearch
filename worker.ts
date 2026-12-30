@@ -37,7 +37,7 @@ export default defineFacet((_host, self) => {
 	// part call reach the current thing.
 	let current: SearchRunner | undefined;
 	const currentRunner = (): SearchRunner => {
-		if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
+		if (current === undefined) throw forbidden("pi-roam-websearch: the web search tools are no longer given here");
 		return current;
 	};
 	const runner: SearchRunner = {
@@ -104,10 +104,10 @@ function guarded(tool: HarnessTool, held: Held, inEffect: (thing: WebSearchTools
 			// settles; any other state but live is refused, on purpose (its grant and state are only their last values).
 			if (held.ref.state.value.kind === "loading") await settled(held.ref.state, context);
 			if (!inEffect(held.thing))
-				throw forbidden(`web-search: ${tool.name} comes from web search tools no longer in effect`);
+				throw forbidden(`pi-roam-websearch: ${tool.name} comes from web search tools no longer in effect`);
 			const use = held.ref.state.value.kind === "live" ? withTicks(held.ref, "use") : undefined;
-			if (use === undefined) throw forbidden(`web-search: ${tool.name} is no longer given here`);
-			if (use.disabled.value.includes(name)) throw forbidden(`web-search: ${tool.name} is switched off here`);
+			if (use === undefined) throw forbidden(`pi-roam-websearch: ${tool.name} is no longer given here`);
+			if (use.disabled.value.includes(name)) throw forbidden(`pi-roam-websearch: ${tool.name} is switched off here`);
 			return tool.execute(args, api, context);
 		},
 	} as HarnessTool;

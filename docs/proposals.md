@@ -37,7 +37,7 @@ under a refresh lease, in `authorizeStored`). Their credentials live in Pi's sec
 worker. The providers plugin also has an internal `ModelProviderStore` with `authorize({ provider })` and
 `request({ provider, model, modelRevision })` methods, but that object is plugin-private, and the public
 `ModelProvider` thing interface's `authorize` is an agents-only Use tick, not a server API another plugin can call.
-`TypedModels` only exposes image and classifier models. So today the web-search plugin cannot ask for those tokens.
+`TypedModels` only exposes image and classifier models. So today the pi-roam-websearch plugin cannot ask for those tokens.
 
 ### Proposed API (in Pi Roam)
 
@@ -70,7 +70,7 @@ failure semantics in one place. If Pi Roam would rather not add a function, the 
 remote contract (a read-only `ProviderAuth.ofType({ providerType })`) or the providers plugin could export a
 `ModelProviderAuth` local object; the rest of the design is the same.
 
-### What the web-search plugin would do
+### What the pi-roam-websearch plugin would do
 
 - Add two credential providers, not API-key search providers:
   - `openai-codex`: `authorizeType("openai-codex")` → choose a Codex model from the provider's `models` (`gpt-5.x-codex`,
@@ -151,7 +151,7 @@ agent waits. A standalone page would lose that context; a modal would block the 
    - `contract.web.ts`: `export const CuratorPane = webSearchPlugin.sidePart("curator")` (a `SidePartToken`).
    - `web.tsx`: `self.contribute(SessionParts, [sidePart({ token: CuratorPane, title: messages.message("curatorTitle"),
      icon: SearchIcon, component: CuratorView, placement: "beside", opens: "menu", tabs: "one" })])` and a
-     `{ slot: "header", part: "xmbshwll.web-search.curator", component: CuratorHeaderButton }` that shows a "Review
+     `{ slot: "header", part: "pi-roam-websearch.curator", component: CuratorHeaderButton }` that shows a "Review
      search (N)" button while a draft is waiting and calls `useSessionSide().open(CuratorPane)`; an optional
      Settings toggle "Open the review pane when a summary waits" auto-opens it on the first pending draft.
    - `CuratorView` holds the session's `Curator` object and renders with Pi Roam's page kit:

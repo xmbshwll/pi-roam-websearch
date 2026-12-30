@@ -17,7 +17,7 @@ after(async () => {
 });
 
 async function tempDir(): Promise<string> {
-	const dir = await mkdtemp(join(tmpdir(), "pi-roam-web-search-local-"));
+	const dir = await mkdtemp(join(tmpdir(), "pi-roam-websearch-local-"));
 	dirs.push(dir);
 	return dir;
 }

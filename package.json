@@ -1,6 +1,6 @@
 {
-	"name": "@xmbshwll/pi-roam-web-search",
-	"version": "0.3.0",
+	"name": "pi-roam-websearch",
+	"version": "0.3.1",
 	"description": "Lets Pi Roam's agents search the web across many providers, read pages (Markdown, PDF, images, GitHub, YouTube), and gather cited evidence for claims.",
 	"keywords": [
 		"pi-roam-plugin",
@@ -9,16 +9,7 @@
 		"web-search",
 		"web-fetch"
 	],
-	"author": "xmbshwll",
 	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/xmbshwll/pi-roam-web-search.git"
-	},
-	"homepage": "https://github.com/xmbshwll/pi-roam-web-search#readme",
-	"bugs": {
-		"url": "https://github.com/xmbshwll/pi-roam-web-search/issues"
-	},
 	"type": "module",
 	"files": [
 		"*.ts",
@@ -60,6 +51,6 @@
 		"test:page": "node --disable-warning=ExperimentalWarning scripts/test-page.ts"
 	},
 	"bin": {
-		"pi-roam-web-search-mcp": "./mcp.ts"
+		"pi-roam-websearch-mcp": "./mcp.ts"
 	}
 }

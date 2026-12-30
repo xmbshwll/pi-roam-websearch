@@ -1,4 +1,4 @@
-// The web search tools kind (`xmbshwll.web-search.tools`, the agent tools interface): the agents' search, fetch,
+// The web search tools kind (`pi-roam-websearch.tools`, the agent tools interface): the agents' search, fetch,
 // content and source_check tools, one switch each, plus `manage` for the kind's own tools (`make`, `config`, `switch`,
 // `configure`), and how searches run: the provider choice, a SearXNG URL, the inline size limit, and the API keys and
 // GitHub token (their values never leave the server; the kind tells which secrets exist). Data only: every facet

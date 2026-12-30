@@ -52,7 +52,7 @@ after(() => {
 });
 
 function fakeTools(scripts: Record<string, string>): void {
-	const dir = mkdtempSync(join(tmpdir(), "pi-roam-web-search-bin-"));
+	const dir = mkdtempSync(join(tmpdir(), "pi-roam-websearch-bin-"));
 	dirs.push(dir);
 	for (const [name, body] of Object.entries(scripts)) {
 		const file = join(dir, name);
@@ -86,7 +86,7 @@ describe("frame extraction with fake tools", () => {
 	});
 
 	it("names a missing tool with its install hint", () => {
-		const empty = mkdtempSync(join(tmpdir(), "pi-roam-web-search-empty-"));
+		const empty = mkdtempSync(join(tmpdir(), "pi-roam-websearch-empty-"));
 		dirs.push(empty);
 		process.env.PATH = empty;
 		const frame = extractFramesFromFile("/videos/clip.mp4", [1]);

@@ -50,7 +50,7 @@ export async function searchParallelMcp(
 	const headers: Record<string, string> = {
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
-		"User-Agent": "pi-roam-web-search",
+		"User-Agent": "pi-roam-websearch",
 		...(apiKey === undefined ? {} : { Authorization: `Bearer ${apiKey}` }),
 	};
 	const response = await netFetch(PARALLEL_MCP_URL, {
@@ -366,7 +366,7 @@ export async function searchZai(query: string, options: SearchOptions, apiKey: s
 			...(options.recencyFilter ? { search_recency_filter: ZAI_RECENCY[options.recencyFilter] } : {}),
 			...(domain ? { search_domain_filter: domain } : {}),
 		},
-		client: "pi-roam-web-search-zai",
+		client: "pi-roam-websearch-zai",
 		...(options.signal === undefined ? {} : { signal: options.signal }),
 	});
 	const text: string = mcpResultText(result);
@@ -429,7 +429,7 @@ export async function searchBaizhi(query: string, options: SearchOptions, apiKey
 					}
 				: {}),
 		},
-		client: "pi-roam-web-search-baizhi",
+		client: "pi-roam-websearch-baizhi",
 		...(options.signal === undefined ? {} : { signal: options.signal }),
 	});
 	const text = mcpResultText(result);

@@ -84,7 +84,7 @@ async function githubApi(
 	const response = await netFetch(options.url ?? `${API}${path}`, {
 		headers: {
 			Accept: options.accept ?? "application/vnd.github+json",
-			"User-Agent": "pi-roam-web-search",
+			"User-Agent": "pi-roam-websearch",
 			"X-GitHub-Api-Version": "2022-11-28",
 			...(options.token === undefined ? {} : { Authorization: `Bearer ${options.token}` }),
 		},

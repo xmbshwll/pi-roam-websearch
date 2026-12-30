@@ -119,7 +119,7 @@ export async function netFetch(input: string | URL, init?: RequestInit): Promise
 function curlFetch(url: string, init: RequestInit | undefined, proxy: string): Response {
 	const method = (init?.method ?? "GET").toUpperCase();
 	const manual = init?.redirect === "manual";
-	const dir = mkdtempSync(join(tmpdir(), "pi-roam-web-search-"));
+	const dir = mkdtempSync(join(tmpdir(), "pi-roam-websearch-"));
 	const headerFile = join(dir, "headers");
 	const bodyOut = join(dir, "response");
 	const bodyIn = join(dir, "request");
