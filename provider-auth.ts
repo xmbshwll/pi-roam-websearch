@@ -12,18 +12,15 @@ import {
 	SessionModels,
 } from "@earendil-works/pi-roam/v1/providers";
 import type { thingAs } from "@earendil-works/pi-roam/v1/server";
-import type { PiSearchCredential } from "./provider-pi.ts";
+import {
+	isPiSearchProviderType,
+	PI_SEARCH_PROVIDER_LABELS,
+	PI_SEARCH_PROVIDER_TYPES,
+	type PiSearchCredential,
+	type PiSearchProviderType,
+} from "./provider-pi.ts";
 
-/** The Pi model provider types a web search provider can use: ChatGPT Codex and Kimi Code. */
-export const PI_SEARCH_PROVIDER_TYPES = ["openai-codex", "kimi-coding"] as const;
-
-/** A Pi model provider type usable for web search (see `PI_SEARCH_PROVIDER_TYPES`). */
-export type PiSearchProviderType = (typeof PI_SEARCH_PROVIDER_TYPES)[number];
-
-const PROVIDER_LABELS: Record<PiSearchProviderType, string> = {
-	"openai-codex": "OpenAI Codex",
-	"kimi-coding": "Kimi Code",
-};
+export { isPiSearchProviderType, PI_SEARCH_PROVIDER_TYPES, type PiSearchProviderType } from "./provider-pi.ts";
 
 /** Holds model provider things through the `ModelProvider` interface, made once in a server facet's factory. */
 export type PiProviderHolder = ReturnType<typeof thingAs<typeof ModelProvider>>;
@@ -31,11 +28,6 @@ export type PiProviderHolder = ReturnType<typeof thingAs<typeof ModelProvider>>;
 type ProviderRef = Awaited<ReturnType<PiProviderHolder>>;
 type SessionModelsRef = Reference<typeof SessionModels>;
 type HeldCandidate = { provider: ProviderId; providerType: PiSearchProviderType; ref: ProviderRef };
-
-/** Whether `value` is one of the Pi model provider types usable for search. */
-export function isPiSearchProviderType(value: string): value is PiSearchProviderType {
-	return (PI_SEARCH_PROVIDER_TYPES as readonly string[]).includes(value);
-}
 
 /** A provider auth's bearer token (`apiKey`, else an `Authorization: Bearer …` header) and its other headers. */
 function credentialHeaders(
@@ -247,7 +239,7 @@ export async function authorizePiProvider(
 			lastError = error;
 			if (signInAgain(error)) {
 				throw new Error(
-					`the Pi ${PROVIDER_LABELS[providerType]} sign-in needs to be renewed: sign in again under Settings → Models`,
+					`the Pi ${PI_SEARCH_PROVIDER_LABELS[providerType]} sign-in needs to be renewed: sign in again under Settings → Models`,
 				);
 			}
 		}

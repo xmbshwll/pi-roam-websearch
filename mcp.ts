@@ -3,7 +3,8 @@
 // the same web tools: `web_search`, `fetch_content`, `get_search_content` and `source_check`. It has no Pi Roam host:
 // configuration comes from environment variables (API keys such as OPENAI_API_KEY, GEMINI_API_KEY, BRAVE_API_KEY,
 // SEARXNG_BASE_URL, WEB_SEARCH_PROVIDER, WEB_SEARCH_PROXY, …), the network work uses the same pure modules as the
-// plugin, and full answers are kept in process memory by responseId. Local file paths are refused unless
+// plugin, and full answers are kept in process memory by responseId. OpenAI Codex and Kimi Code also use the Pi CLI's
+// sign-ins through `pi auth` (`PI_ROAM_MCP_PI_BIN` overrides the CLI path). Local file paths are refused unless
 // PI_ROAM_MCP_ALLOW_LOCAL=1. Run: `node mcp.ts` or install the package and run `pi-roam-web-search-mcp`.
 
 import { createInterface } from "node:readline";
@@ -12,9 +13,10 @@ import { parseCustomSearchConfigs } from "./custom-search.ts";
 import { type FetchedPage, fetchPage } from "./extract.ts";
 import { hasAdcCredentials } from "./gemini-adc.ts";
 import { configureNet, validProxyUrl } from "./net.ts";
+import { authorizePiCliProvider, discoverPiCliProviders } from "./pi-cli-auth.ts";
 import { errorMessage, isRecord } from "./provider-kit.ts";
 import { KEYED_PROVIDERS, type KeyedProvider, PROVIDER_TITLES } from "./provider-meta.ts";
-import type { SearchKeys } from "./search.ts";
+import type { SearchConfig, SearchKeys } from "./search.ts";
 import { searchQueries } from "./search.ts";
 import {
 	buildResearchArtifact,
@@ -87,18 +89,19 @@ function configureFromEnv(): void {
 	if (ranges.length > 0) configureNet({ allowRanges: ranges });
 }
 
-function engineConfig() {
-	const provider = process.env.WEB_SEARCH_PROVIDER ?? "auto";
-	const custom = customFromEnv();
+async function engineConfig(): Promise<SearchConfig> {
+	const provider = process.env.WEB_SEARCH_PROVIDER?.trim() || "auto";
 	return {
-		provider: (provider === "" ? "auto" : provider) as never,
+		provider: provider as SearchConfig["provider"],
 		searxngUrl: process.env.SEARXNG_BASE_URL ?? "",
 		keys: keysFromEnv(),
 		geminiAdc: hasAdcCredentials(),
 		degoogUrl: process.env.DEGOOG_URL ?? "",
 		ninerouterUrl: process.env.NINEROUTER_BASE_URL ?? "",
 		cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
-		custom: custom as never,
+		custom: customFromEnv(),
+		piProviders: await discoverPiCliProviders(),
+		piAuth: (providerType) => authorizePiCliProvider(providerType),
 	};
 }
 
@@ -109,7 +112,7 @@ const TOOLS = [
 	{
 		name: "web_search",
 		description:
-			"Searches the web across providers (auto: SearXNG, Exa free or keyed, OpenAI, Brave, Tavily, Perplexity, Gemini, Jina, Firecrawl, DuckDuckGo; or name one). Answers the provider, results, an answer when the provider wrote one, a summary when workflow is auto-summary/summary-review, and a responseId for get_search_content.",
+			"Searches the web across providers (auto: SearXNG, Exa free or keyed, OpenAI, Brave, Tavily, Perplexity, Gemini, Jina, Firecrawl, DuckDuckGo, then OpenAI Codex and Kimi Code when signed in through the Pi CLI; or name one). Answers the provider, results, an answer when the provider wrote one, a summary when workflow is auto-summary/summary-review, and a responseId for get_search_content.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -213,7 +216,7 @@ async function webSearch(args: Json): Promise<Json> {
 	const answers = await searchQueries(
 		queries,
 		options,
-		engineConfig(),
+		await engineConfig(),
 		typeof args.provider === "string" ? args.provider : undefined,
 	);
 	const stored: StoredItem[] = answers.map((answer) => ({
@@ -419,7 +422,7 @@ async function sourceCheck(args: Json): Promise<Json> {
 			...(typeof args.recencyFilter === "string" ? { recencyFilter: args.recencyFilter as never } : {}),
 			...(Array.isArray(args.domainFilter) ? { domainFilter: args.domainFilter as string[] } : {}),
 		},
-		engineConfig(),
+		await engineConfig(),
 		typeof args.provider === "string" ? args.provider : undefined,
 	);
 	const { results, errors } = collectEvidenceSources(answers);

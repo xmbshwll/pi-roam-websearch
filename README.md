@@ -126,28 +126,15 @@ Searchinfinity and Querit.
 | Z.AI | `Z.AI API key` | `web_search_prime` MCP tool (`api.z.ai/api/mcp/web_search_prime/mcp`) |
 | Baizhi | `Baizhi API key` | `websearch_search` MCP tool (`agent-toolkit.app.baizhi.cloud/mcp`) |
 | Gemini Web | browser cookies (Settings → Browser cookies) | Signed-in gemini.google.com through the browser's cookies (StreamGenerate); the answer text plus the URLs it cites |
-| OpenAI Codex | Pi sign-in (Settings → Models: OpenAI Codex / ChatGPT Plus-Pro) | Codex Responses endpoint with the hosted `web_search` tool (SSE answer, `url_citation` and `web_search_call` sources) |
-| Kimi Code | Pi sign-in (Settings → Models: Sign in with Kimi Code) | `api.kimi.com/coding/v1/search` (`search_results`) |
+| OpenAI Codex | Pi sign-in (Settings → Models in sessions; `pi auth login openai-codex` for the MCP server) | Codex Responses endpoint with the hosted `web_search` tool (SSE answer, `url_citation` and `web_search_call` sources) |
+| Kimi Code | Pi sign-in (Settings → Models in sessions; `pi auth login kimi-coding` for the MCP server) | `api.kimi.com/coding/v1/search` (`search_results`) |
 
-## What is adapted and what is not
+## Pi sign-ins outside sessions
 
-Carried over from pi-web-access and adapted to Pi Roam: the search-first fallback chain with per-call provider,
-model, recency and domain options; the Exa free MCP protocol and result parsing; the DuckDuckGo HTML parser; provider
-request shapes for the providers above; bounded inline answers with stored results paged by `responseId`;
-Readability/Turndown page extraction; the SSRF guard with allow ranges; PDF text through the bundled PDF.js; GitHub
-repositories, files, issues and pull requests; YouTube transcripts and Gemini video answers; local videos through the
-Gemini Files API; video frame extraction with yt-dlp/ffmpeg; direct image fetching; `source_check` with its research
-artifact; model-written summary workflows (Gemini/OpenAI, with a deterministic fallback); proxies; custom search
-providers and provider base URLs; Google ADC and Cloudflare AI Gateway auth for Gemini; browser-cookie Gemini Web;
-the interactive curator window (the Web Search review side pane), and the standalone MCP server for other agents
-(`pi-roam-web-search-mcp`). Pi sign-in credentials for OpenAI Codex and Kimi Code
-come from the session's own model providers (`SessionModels` + the public `ModelProvider` interface), so no token is
-stored or copied. The port to Pi Roam puts network work on the server facet, secrets in `pi.secrets`, the tools behind
-code mode with switches and a Settings part, and everything bundleable into one repository.
-
-Not yet carried in 0.3.0: **Pi sign-ins outside sessions** — the OpenAI Codex and Kimi Code providers work only inside
-Pi Roam sessions whose agents may use those model providers; the standalone MCP server has no Pi sign-ins, so use API
-keys there.
+Inside a session, OpenAI Codex and Kimi Code use the session's own model provider sign-ins (Settings → Models). In the
+standalone MCP server they use the Pi CLI's sign-ins instead: sign in with `pi auth login openai-codex` or `pi auth
+login kimi-coding`, and the server gets bearer tokens with `pi auth print-bearer-token`, so the CLI refreshes them in
+`~/.pi/agent/auth.json`. If `pi` is not on the MCP server's `PATH`, set `PI_ROAM_MCP_PI_BIN` to its path.
 
 ## MCP server for other agents
 
@@ -155,7 +142,9 @@ keys there.
 `source_check` over stdio JSON-RPC without a Pi Roam host. Configure it by environment: the same provider keys as
 above (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `BRAVE_API_KEY`, …, `SEARXNG_BASE_URL`), `WEB_SEARCH_PROVIDER`,
 `WEB_SEARCH_PROXY`, `SSRF_ALLOW_RANGES`, `CUSTOM_SEARCH_PROVIDERS`, `GITHUB_TOKEN`, and optionally
-`PI_ROAM_MCP_ALLOW_LOCAL=1` for local files. An MCP client entry looks like:
+`PI_ROAM_MCP_ALLOW_LOCAL=1` for local files. The OpenAI Codex and Kimi Code providers use the Pi CLI's sign-ins
+(`pi auth login`; token printing through `pi auth print-bearer-token`) when `pi` is on `PATH` or `PI_ROAM_MCP_PI_BIN`
+names it. An MCP client entry looks like:
 
 ```json
 { "mcpServers": { "web-search": { "command": "node", "args": ["/path/to/pi-roam-web-search/mcp.ts"], "env": { "GEMINI_API_KEY": "…" } } } }
@@ -178,8 +167,6 @@ pi-roam plugin install git:github.com/xmbshwll/pi-roam-web-search
 On the Plugins page: **Add plugin**, paste the source, **Look up**, **Install**. After installing, open **Settings →
 Web Search** to choose a provider or add an API key (none is needed for a first search: Exa's free endpoint and
 DuckDuckGo work without an account). The plugin declares `pi.harness` and `pi.secrets` as required.
-
-Updating from 0.1.0 or 0.2.0: the plugin's stored settings and secrets migrate themselves; no step is needed.
 
 ## For agents
 

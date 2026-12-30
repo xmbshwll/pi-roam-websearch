@@ -11,6 +11,8 @@ record; the last section notes what remains for later curator phases.
 *Implementation note: instead of adding an `authorizeType` server function, the plugin reads the session's
 `SessionModels` list, holds each listed provider thing through `thingAs(self, ModelProvider)`, reads its
 `info.providerType` and calls the interface's `authorize({ model, revision })` with the definition's bound revision.
+The standalone MCP server, outside any session or Pi Roam host, gets bearer tokens from the Pi CLI's own sign-in store
+through `pi auth print-bearer-token` (`pi-cli-auth.ts`) and discovers availability through `pi auth check`.
 The rest of the plugin side (Codex and Kimi request shapes, `auto` placement, official-host-only credentials, token
 redaction) follows this design.*
 

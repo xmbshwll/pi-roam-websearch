@@ -32,6 +32,23 @@ const TERMINAL_RESPONSE_EVENTS = new Set([
 /** The OpenAI Codex model for web search when neither the call nor the provider's list names one. */
 export const DEFAULT_OPENAI_CODEX_SEARCH_MODEL = "gpt-5.6-luna";
 
+/** The Pi model provider types a web search provider can use: ChatGPT Codex and Kimi Code. */
+export const PI_SEARCH_PROVIDER_TYPES = ["openai-codex", "kimi-coding"] as const;
+
+/** A Pi model provider type usable for web search (see `PI_SEARCH_PROVIDER_TYPES`). */
+export type PiSearchProviderType = (typeof PI_SEARCH_PROVIDER_TYPES)[number];
+
+/** How each Pi sign-in provider is named in errors. */
+export const PI_SEARCH_PROVIDER_LABELS: Record<PiSearchProviderType, string> = {
+	"openai-codex": "OpenAI Codex",
+	"kimi-coding": "Kimi Code",
+};
+
+/** Whether `value` is one of the Pi model provider types usable for search. */
+export function isPiSearchProviderType(value: string): value is PiSearchProviderType {
+	return (PI_SEARCH_PROVIDER_TYPES as readonly string[]).includes(value);
+}
+
 /** What a Pi sign-in gives one search: its bearer token, extra provider headers and the model to ask. */
 export type PiSearchCredential = {
 	apiKey: string;

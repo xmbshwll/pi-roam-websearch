@@ -178,7 +178,9 @@ export function providerReady(provider: string, config: SearchConfig): ProviderR
 	if (provider === "openai-codex" || provider === "kimi-coding") {
 		return config.piProviders?.includes(provider) === true
 			? READY
-			: notReady(`${PROVIDER_TITLES[provider]} needs a Pi sign-in: sign in under Settings → Models`);
+			: notReady(
+					`${PROVIDER_TITLES[provider]} needs a Pi sign-in: sign in under Settings → Models (or run \`pi auth login ${provider}\` for the MCP server)`,
+				);
 	}
 	if (KEYLESS_PROVIDERS.has(provider)) return READY;
 	if (provider === "gemini" && (config.geminiAdc === true || config.geminiGateway === true)) return READY;
@@ -307,14 +309,18 @@ async function runProvider(
 		case "openai-codex": {
 			const credential = await config.piAuth?.("openai-codex", options.model);
 			if (credential === undefined) {
-				throw new Error("no Pi OpenAI Codex sign-in is available to this session: sign in under Settings → Models");
+				throw new Error(
+					"no Pi OpenAI Codex sign-in is available: sign in under Settings → Models (or run `pi auth login openai-codex` for the MCP server)",
+				);
 			}
 			return searchOpenAICodex(query, options, credential, options.model);
 		}
 		case "kimi-coding": {
 			const credential = await config.piAuth?.("kimi-coding", options.model);
 			if (credential === undefined) {
-				throw new Error("no Pi Kimi Code sign-in is available to this session: sign in under Settings → Models");
+				throw new Error(
+					"no Pi Kimi Code sign-in is available: sign in under Settings → Models (or run `pi auth login kimi-coding` for the MCP server)",
+				);
 			}
 			return searchKimiCoding(query, options, credential);
 		}
