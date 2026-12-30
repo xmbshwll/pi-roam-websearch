@@ -139,10 +139,16 @@ come from the session's own model providers (`SessionModels` + the public `Model
 stored or copied. The port to Pi Roam puts network work on the server facet, secrets in `pi.secrets`, the tools behind
 code mode with switches and a Settings part, and everything bundleable into one repository.
 
-Still not carried in this version: automatic review for `auto-summary`, a persisted history of past reviews, and
-reviewing `source_check` claims in the pane (only `summary-review` opens it). The Pi sign-in providers only work inside
-Pi Roam sessions whose agents may use the model provider (the standalone MCP server has no Pi sign-ins; use API keys
-there).
+Not yet carried in 0.2.0:
+
+- **Automatic review for `auto-summary`** — only `workflow: "summary-review"` opens the Web Search review pane;
+  `auto-summary` returns its summary directly.
+- **Persisted review history** — a curator draft lives for the current review only; past reviews are not kept after
+  they are cleared or the server restarts.
+- **Reviewing `source_check` claims in the pane** — `source_check` returns its research artifact directly; the review
+  pane handles search summaries only.
+- **Pi sign-ins outside sessions** — the OpenAI Codex and Kimi Code providers work only inside Pi Roam sessions whose
+  agents may use those model providers; the standalone MCP server has no Pi sign-ins, so use API keys there.
 
 ## MCP server for other agents
 
