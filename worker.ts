@@ -15,8 +15,8 @@ import {
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { WEB_SEARCH_SWITCHES, type WebSearchTool, type WebSearchToolsId, WebSearchToolsKind } from "./contract.ts";
-import { CONTENT_TOOL, FETCH_TOOL, SEARCH_TOOL } from "./own.ts";
-import { contentTool, fetchTool, type SearchRunner, searchTool } from "./tools.ts";
+import { CONTENT_TOOL, FETCH_TOOL, SEARCH_TOOL, SOURCE_CHECK_TOOL } from "./own.ts";
+import { contentTool, fetchTool, type SearchRunner, searchTool, sourceCheckTool } from "./tools.ts";
 import { WEB_SEARCH_TOOLS_DECLARATION } from "./tools-kind.ts";
 
 /** A web search tools thing the agent holds. */
@@ -27,6 +27,7 @@ const SWITCHES: Readonly<Record<string, WebSearchTool>> = {
 	[SEARCH_TOOL]: "search",
 	[FETCH_TOOL]: "fetch",
 	[CONTENT_TOOL]: "content",
+	[SOURCE_CHECK_TOOL]: "source_check",
 };
 
 export default defineFacet((_host, self) => {
@@ -44,13 +45,25 @@ export default defineFacet((_host, self) => {
 			if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
 			return current.fetch(args, context);
 		},
+		sourceCheck: (args, context) => {
+			if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
+			return current.sourceCheck(args, context);
+		},
 	};
 
 	// The tools made for one inline limit, kept so a part called again with an unchanged limit installs nothing new.
 	let built: { readonly limit: number; readonly tools: HarnessTool[] } | undefined;
 	const toolsWith = (limit: number): HarnessTool[] => {
 		if (built?.limit !== limit) {
-			built = { limit, tools: [searchTool(runner, limit), fetchTool(runner, limit), contentTool(limit)] };
+			built = {
+				limit,
+				tools: [
+					searchTool(runner, limit),
+					fetchTool(runner, limit),
+					contentTool(limit),
+					sourceCheckTool(runner, limit),
+				],
+			};
 		}
 		return built.tools;
 	};

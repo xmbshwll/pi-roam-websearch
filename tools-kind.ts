@@ -65,6 +65,14 @@ const Config = obj({
 	provider: ProviderChoice,
 	searxngUrl: str(),
 	maxInlineChars: MaxInlineChars,
+	proxy: str(),
+	ssrfAllowRanges: str(),
+	cloudflareAccountId: str(),
+	ninerouterUrl: str(),
+	degoogUrl: str(),
+	customSearchProviders: str(),
+	providerBaseUrls: str(),
+	browserCookies: str(),
 	keyed: arr(KeyedProvider),
 });
 
@@ -140,6 +148,14 @@ function config() {
 						provider: read.provider.value,
 						searxngUrl: read.searxngUrl.value,
 						maxInlineChars: read.maxInlineChars.value,
+						proxy: read.proxy.value,
+						ssrfAllowRanges: read.ssrfAllowRanges.value,
+						cloudflareAccountId: read.cloudflareAccountId.value,
+						ninerouterUrl: read.ninerouterUrl.value,
+						degoogUrl: read.degoogUrl.value,
+						customSearchProviders: read.customSearchProviders.value,
+						providerBaseUrls: read.providerBaseUrls.value,
+						browserCookies: read.browserCookies.value,
 						keyed: read.keyed.value,
 					};
 				}, context),
@@ -173,14 +189,23 @@ function configure() {
 	return defineTool({
 		name: "configure",
 		description:
-			`Changes the settings you give of web search tools you may edit (${KIND_FROM}): \`provider\` (\`auto\` or a ` +
-			"provider's name), `searxngUrl` (a SearXNG instance's http(s) URL, or blank) and `maxInlineChars` (characters " +
-			"shown per answer, 1,000 to 200,000). Answers the settings now.",
+			`Changes the settings you give of web search tools you may edit (${KIND_FROM}): \`provider\`, \`searxngUrl\`, ` +
+			"`maxInlineChars`, and the advanced fields `proxy` (http(s) proxy URL), `ssrfAllowRanges` (comma-separated " +
+			"CIDRs exempt from the private-address guard), `cloudflareAccountId`, `ninerouterUrl`, `degoogUrl` and " +
+			"`customSearchProviders` (JSON — not readable back through this tool). Answers the settings now.",
 		parameters: obj({
 			thing: WebSearchToolsId,
 			provider: opt(ProviderChoice),
 			searxngUrl: opt(str({ max: 500 })),
 			maxInlineChars: opt(MaxInlineChars),
+			proxy: opt(str({ max: 500 })),
+			ssrfAllowRanges: opt(str({ max: 2_000 })),
+			cloudflareAccountId: opt(str({ max: 200 })),
+			ninerouterUrl: opt(str({ max: 500 })),
+			degoogUrl: opt(str({ max: 500 })),
+			customSearchProviders: opt(str({ max: 20_000 })),
+			providerBaseUrls: opt(str({ max: 10_000 })),
+			browserCookies: opt(str({ max: 100 })),
 		}),
 		structuredOutputSchema: WebSearchValues,
 		execute: async ({ thing, ...change }, _api, context) =>

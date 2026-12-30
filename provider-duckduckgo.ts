@@ -3,6 +3,7 @@
 // left to the providers that support it.
 
 import { parseHTML } from "linkedom/worker";
+import { netFetch } from "./net.ts";
 import {
 	BROWSER_USER_AGENT,
 	domainFilters,
@@ -33,7 +34,7 @@ export async function searchDuckDuckGo(query: string, options: SearchOptions): P
 	url.searchParams.set("q", query);
 	let response: Response;
 	try {
-		response = await fetch(url, {
+		response = await netFetch(url, {
 			method: "GET",
 			headers: { Accept: "text/html", "User-Agent": BROWSER_USER_AGENT },
 			signal: withTimeout(SEARCH_TIMEOUT_MS, options.signal),

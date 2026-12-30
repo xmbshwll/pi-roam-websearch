@@ -1,7 +1,7 @@
 {
 	"name": "@xmbshwll/pi-roam-web-search",
-	"version": "0.1.0",
-	"description": "Lets Pi Roam's agents search the web and read pages: web search across providers, and readable page content fetched from any URL.",
+	"version": "0.2.0",
+	"description": "Lets Pi Roam's agents search the web across many providers, read pages (Markdown, PDF, images, GitHub, YouTube), and gather cited evidence for claims.",
 	"keywords": [
 		"pi-roam-plugin",
 		"pi-roam",
@@ -29,7 +29,9 @@
 		"THIRD-PARTY-NOTICES"
 	],
 	"exports": {
-		"./contract": "./contract.ts"
+		"./contract": "./contract.ts",
+		"./contract.server.ts": "./contract.server.ts",
+		"./contract.web.ts": "./contract.web.ts"
 	},
 	"engines": {
 		"node": ">=26.15.1"
@@ -37,14 +39,15 @@
 	"dependencies": {
 		"@mozilla/readability": "0.6.0",
 		"linkedom": "0.18.15",
+		"pdf-parse": "1.1.1",
 		"turndown": "7.2.5"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.12.0"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-roam": "1.12.0",
 		"@biomejs/biome": "2.3.5",
+		"@earendil-works/pi-roam": "1.12.0",
 		"@testing-library/dom": "10.4.2",
 		"@types/node": "22.19.19",
 		"@types/turndown": "5.0.6",
@@ -55,5 +58,8 @@
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
 		"test:page": "node --disable-warning=ExperimentalWarning scripts/test-page.ts"
+	},
+	"bin": {
+		"pi-roam-web-search-mcp": "./mcp.ts"
 	}
 }

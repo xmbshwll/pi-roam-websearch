@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 
 /** One stored part of a response: a query's results or one fetched URL. */
 export type StoredItem = {
-	kind: "query" | "url";
+	kind: "query" | "url" | "claim";
 	/** The query text or URL, to label matches and slices. */
 	label: string;
 	text: string;
@@ -17,7 +17,7 @@ export type StoredItem = {
 /** One stored response: what a search or fetch call returned, in full. */
 export type StoredResponse = {
 	responseId: string;
-	kind: "search" | "fetch";
+	kind: "search" | "fetch" | "source_check";
 	items: StoredItem[];
 };
 

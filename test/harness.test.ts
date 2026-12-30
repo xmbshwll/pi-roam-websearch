@@ -13,6 +13,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { CuratorSession } from "../contract.ts";
 import { text, withFetch } from "./fetch-stub.ts";
 import { copyPlugin, removePlugin } from "./temp-plugin.ts";
 
@@ -38,6 +39,16 @@ function scriptResult(results: readonly { text: string }[]): Record<string, unkn
 	const start = first.indexOf("{");
 	assert.notEqual(start, -1, `no JSON result in: ${first.slice(0, 400)}`);
 	return JSON.parse(first.slice(start)) as Record<string, unknown>;
+}
+
+/** Waits for `check` to answer a value (polling every 10 ms, for about two seconds). */
+async function waitFor<T>(check: () => T | undefined, what: string): Promise<T> {
+	for (let attempt = 0; attempt < 200; attempt++) {
+		const value = check();
+		if (value !== undefined) return value;
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	throw new Error(`timed out waiting for ${what}`);
 }
 
 function ddgHtml(title: string, url: string): string {
@@ -104,6 +115,71 @@ describe("a session's web search tools", () => {
 				assert.match(String(result.error), /Blocked internal hostname: localhost/);
 				assert.equal(result.content, "");
 				assert.equal(calls.length, 0);
+			},
+		);
+	});
+
+	it("runs source_check and reads the stored artifact back through content", async () => {
+		await withFetch(
+			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
+			async () => {
+				const code = [
+					'const check = await tools.xmbshwll__web_search__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo" });',
+					'const more = await tools.xmbshwll__web_search__tools__content({ responseId: check.responseId, findText: "agentic" });',
+					"return { status: check.artifact.claims[0].status, sources: check.artifact.sources.length, found: more.found, matches: more.matches.length };",
+				].join("\n");
+				h.respond([
+					fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+					fauxAssistantMessage([fauxText("Checked.")]),
+				]);
+				const answer = await h.ask("Check this claim.", context);
+				assert.equal(answer.status, "done");
+				const result = scriptResult(h.results());
+				assert.equal(result.status, "unclear");
+				assert.equal(result.sources, 1);
+				assert.equal(result.found, "matches");
+				assert.equal(Number(result.matches) >= 1, true);
+			},
+		);
+	});
+	it("waits for a summary-review's curator approval, running an added search and returning the edited summary", async () => {
+		await withFetch(
+			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
+			async () => {
+				const code = [
+					'const r = await tools.xmbshwll__web_search__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "summary-review" });',
+					"return { summary: r.summary, review: r.review, edited: r.reviewEdited, results: r.queries[0].results.length, queries: r.queries.length };",
+				].join("\n");
+				h.respond([
+					fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+					fauxAssistantMessage([fauxText("Reviewed.")]),
+				]);
+				const asking = h.ask("Review a search.", context);
+				const curator = await t.host.get(CuratorSession, { session: h.session }, context);
+				try {
+					const draft = await waitFor(() => {
+						const now = curator.draft?.value ?? null;
+						return now?.status === "review" ? now : undefined;
+					}, "curator review");
+					assert.equal(draft.status, "review");
+					await curator.addSearch({ query: "pi roam again", provider: "duckduckgo" }, context);
+					const added = await waitFor(
+						() => curator.draft?.value?.queries.find((query) => query.by === "person" && query.status === "done"),
+						"added query answer",
+					);
+					await curator.setSelected({ queryId: added.id, index: 0, selected: false }, context);
+					await curator.submit({ summary: "Person-approved summary." }, context);
+				} finally {
+					curator.release();
+				}
+				const answer = await asking;
+				assert.equal(answer.status, "done");
+				const result = scriptResult(h.results());
+				assert.equal(result.review, "approved");
+				assert.equal(result.summary, "Person-approved summary.");
+				assert.equal(result.edited, true);
+				assert.equal(result.results, 1);
+				assert.equal(result.queries, 2);
 			},
 		);
 	});

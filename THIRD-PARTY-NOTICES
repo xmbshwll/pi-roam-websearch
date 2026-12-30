@@ -12,6 +12,12 @@ Runtime dependencies bundled into the plugin's facets keep their own licenses:
 - `@mozilla/readability` — Apache-2.0
 - `linkedom` — ISC
 - `turndown` — MIT
+- `pdf-parse` (1.1.1) — MIT; it bundles PDF.js v1.10.100, Apache-2.0, (c) Mozilla Foundation, and depends on
+  `node-ensure` and `debug`
 - and their transitive dependencies (`@mixmark-io/domino`, `css-select`, `css-what`, `cssomnom`, `domelementtype`,
   `domhandler`, `dom-serializer`, `domutils`, `entities`, `html-escaper`, `htmlparser2`, `nth-check`, `uhyphen`,
-  `boolbase`), each under its own license as published on npm.
+  `boolbase`, `ms`), each under its own license as published on npm.
+
+The GitHub reader and source check follow pi-web-access's `github-extract.ts`, `github-issue-pr.ts` and
+`source-check.ts` (MIT, (c) Nico Bailon); the YouTube reader follows `youtube-extract.ts`; the added providers follow
+their modules in the same project.

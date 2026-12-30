@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MAX_STORED_RESPONSES, ResponseCache } from "../cache.ts";
-import type { FetchOutcome, SearchOutcome } from "../contract.ts";
-import { CONTENT_TOOL, SEARCH_TOOL } from "../own.ts";
-import { contentTool, fetchTool, type SearchRunner, searchTool } from "../tools.ts";
+import type { FetchOutcome, SearchOutcome, SourceCheckOutcome } from "../contract.ts";
+import { CONTENT_TOOL, SEARCH_TOOL, SOURCE_CHECK_TOOL } from "../own.ts";
+import { buildResearchArtifact, withClaimAssessment } from "../source-check.ts";
+import { contentTool, fetchTool, type SearchRunner, searchTool, sourceCheckTool } from "../tools.ts";
 
 type Reply = { output: { type: string; text: string }[]; structuredOutput?: unknown; isError?: boolean };
 type Executable = (args: object, api: unknown, context: unknown) => Promise<Reply>;
@@ -23,11 +24,14 @@ const pages: FetchOutcome = {
 function runner(handlers: {
 	search?: (args: object) => Promise<SearchOutcome>;
 	fetch?: (args: object) => Promise<FetchOutcome>;
+	sourceCheck?: (args: object) => Promise<SourceCheckOutcome>;
 }): SearchRunner {
 	return {
-		search: async (args) => handlers.search?.(args) ?? { queries: [] },
-		fetch: async (args) => handlers.fetch?.(args) ?? { pages: [] },
-	} as SearchRunner;
+		search: async (args: object) => handlers.search?.(args) ?? { queries: [] },
+		fetch: async (args: object) => handlers.fetch?.(args) ?? { pages: [] },
+		sourceCheck: async (args: object) =>
+			handlers.sourceCheck?.(args) ?? Promise.reject(new Error("no sourceCheck handler")),
+	} as unknown as SearchRunner;
 }
 
 describe("search tool", () => {
@@ -247,5 +251,64 @@ describe("ResponseCache", () => {
 		assert.equal(cache.get(first), undefined);
 		assert.notEqual(cache.get(second), undefined);
 		assert.notEqual(cache.get(third), undefined);
+	});
+});
+
+describe("source_check tool", () => {
+	it("formats and stores the artifact, and content reads it as JSON without a picker", async () => {
+		const artifact = withClaimAssessment(
+			buildResearchArtifact({
+				query: "Pi Roam is an agentic OS",
+				provider: "duckduckgo",
+				results: [
+					{ title: "Pi Roam", url: "https://pi.dev/roam", snippet: "Pi Roam is an agentic operating system." },
+				],
+			}),
+			["Pi Roam is an agentic OS"],
+		);
+		const tool = sourceCheckTool(runner({ sourceCheck: async () => ({ artifact }) }), 30_000);
+		const reply = await run(tool, { claim: "Pi Roam is an agentic OS" });
+		assert.match(reply.output[0]!.text, /^# Source check: Pi Roam is an agentic OS/);
+		assert.match(reply.output[0]!.text, /\*\*Status:\*\* unclear/);
+		assert.match(reply.output[0]!.text, /responseId "[^"]+"/);
+		const { responseId } = reply.structuredOutput as { responseId: string; artifact: { type: string } };
+		assert.equal((reply.structuredOutput as { artifact: { type: string } }).artifact.type, "research");
+		assert.equal(SOURCE_CHECK_TOOL, "xmbshwll__web_search__tools__source_check");
+
+		const content = contentTool(30_000);
+		const sliced = await run(content, { responseId, offset: 0, limit: 120 });
+		assert.equal((sliced.structuredOutput as { kind: string }).kind, "source_check");
+		assert.match(sliced.output[0]!.text, /"type": "research"/);
+		const found = await run(content, { responseId, findText: "agentic" });
+		assert.equal((found.structuredOutput as { found: string }).found, "matches");
+		await assert.rejects(run(content, { responseId, queryIndex: 0 }), /holds a source check; no picker/);
+		await assert.rejects(run(content, { responseId, urlIndex: 0 }), /holds a source check; no picker/);
+	});
+});
+
+describe("fetch tool additions", () => {
+	it("passes prompt and model, and returns image blocks beside the text and in the structured output", async () => {
+		let received: object | undefined;
+		const image = { data: "iVBORw0KGgo=", mimeType: "image/png", width: 1, height: 1 };
+		const tool = fetchTool(
+			runner({
+				fetch: async (args) => {
+					received = args;
+					return {
+						pages: [
+							{ url: "https://pi.dev/x.png", title: "x.png", content: "Image (image/png 1×1, 1 KB).", image },
+						],
+					};
+				},
+			}),
+			30_000,
+		);
+		const reply = await run(tool, { url: "https://pi.dev/x.png", prompt: "What?", model: "gemini-3.6-flash" });
+		assert.deepEqual(received, { urls: ["https://pi.dev/x.png"], prompt: "What?", model: "gemini-3.6-flash" });
+		assert.equal(reply.output.length, 2);
+		assert.equal((reply.output[1] as { type: string }).type, "image");
+		assert.equal((reply.output[1] as unknown as { data: string }).data, image.data);
+		const value = reply.structuredOutput as { urls: { image?: { mimeType: string } }[] };
+		assert.equal(value.urls[0]!.image?.mimeType, "image/png");
 	});
 });

@@ -63,12 +63,32 @@ describe("the web search tools thing", () => {
 		const thing = await seeded();
 		await n.holding(ann, n.pi, thing, async (ref, ctx) => {
 			const first = await ref.configure!({ provider: "duckduckgo", maxInlineChars: 10_000 }, ctx);
-			assert.deepEqual(first, { provider: "duckduckgo", searxngUrl: "", maxInlineChars: 10_000 });
+			assert.deepEqual(first, {
+				provider: "duckduckgo",
+				searxngUrl: "",
+				maxInlineChars: 10_000,
+				proxy: "",
+				ssrfAllowRanges: "",
+				cloudflareAccountId: "",
+				ninerouterUrl: "",
+				degoogUrl: "",
+				customSearchProviders: "",
+				providerBaseUrls: "",
+				browserCookies: "",
+			});
 			const second = await ref.configure!({ searxngUrl: "https://search.example.com/searxng/" }, ctx);
 			assert.deepEqual(second, {
 				provider: "duckduckgo",
 				searxngUrl: "https://search.example.com/searxng",
 				maxInlineChars: 10_000,
+				proxy: "",
+				ssrfAllowRanges: "",
+				cloudflareAccountId: "",
+				ninerouterUrl: "",
+				degoogUrl: "",
+				customSearchProviders: "",
+				providerBaseUrls: "",
+				browserCookies: "",
 			});
 			assert.equal(ref.provider?.value, "duckduckgo");
 			assert.equal(ref.searxngUrl?.value, "https://search.example.com/searxng");
@@ -119,6 +139,71 @@ describe("the web search tools thing", () => {
 			assert.equal(ref.provider?.value, "brave");
 			assert.equal(ref.maxInlineChars?.value, 60_000);
 			assert.equal(ref.searxngUrl?.value, "");
+		});
+	});
+
+	it("validates and stores the advanced settings: proxy, SSRF ranges, endpoints and custom providers JSON", async () => {
+		const ann = await n.person("Ann");
+		const thing = await seeded();
+		await n.holding(ann, n.pi, thing, async (ref, ctx) => {
+			const changed = await ref.configure!(
+				{
+					proxy: " http://127.0.0.1:7890 ",
+					ssrfAllowRanges: "198.18.0.0/15, fd00::/8",
+					cloudflareAccountId: " acct-123 ",
+					ninerouterUrl: "https://router.example/v1/",
+					degoogUrl: "https://degoog.example/",
+					providerBaseUrls: JSON.stringify({
+						gemini: "https://gateway.ai.cloudflare.com/v1/a/g/google-ai-studio",
+					}),
+					browserCookies: "chrome:Profile 2",
+					customSearchProviders: JSON.stringify({
+						myengine: {
+							url: "https://api.example/search?q={query}",
+							results: "results",
+							fields: { title: "t", url: "u" },
+						},
+					}),
+				},
+				ctx,
+			);
+			assert.equal(changed.proxy, "http://127.0.0.1:7890");
+			assert.equal(changed.ssrfAllowRanges, "198.18.0.0/15, fd00::/8");
+			assert.equal(changed.cloudflareAccountId, "acct-123");
+			assert.equal(changed.ninerouterUrl, "https://router.example/v1");
+			assert.equal(changed.degoogUrl, "https://degoog.example");
+			assert.match(changed.customSearchProviders, /myengine/);
+			assert.match(changed.providerBaseUrls, /gateway\.ai\.cloudflare\.com/);
+			assert.equal(changed.browserCookies, "chrome:Profile 2");
+			assert.equal(ref.proxy?.value, "http://127.0.0.1:7890");
+
+			await assert.rejects(ref.configure!({ proxy: "socks5://127.0.0.1:1080" }, ctx), /not an http\(s\) proxy URL/);
+			await assert.rejects(
+				ref.configure!({ ssrfAllowRanges: "198.18.0.0/33" }, ctx),
+				/Invalid CIDR in ssrfAllowRanges/,
+			);
+			await assert.rejects(ref.configure!({ degoogUrl: "ftp://x" }, ctx), /not an http\(s\) URL for degoog/);
+			await assert.rejects(ref.configure!({ customSearchProviders: "{bad json" }, ctx), /not valid JSON/);
+			await assert.rejects(ref.configure!({ providerBaseUrls: "{bad" }, ctx), /not valid JSON/);
+			await assert.rejects(
+				ref.configure!({ providerBaseUrls: JSON.stringify({ nope: "https://x" }) }, ctx),
+				/is not a provider/,
+			);
+			await assert.rejects(ref.configure!({ browserCookies: "netscape" }, ctx), /not a browser-cookie setting/);
+			await assert.rejects(
+				ref.configure!(
+					{
+						customSearchProviders: JSON.stringify({
+							exa: { url: "https://x", results: "r", fields: { title: "t", url: "u" } },
+						}),
+					},
+					ctx,
+				),
+				/is a built-in provider's name/,
+			);
+			// Refusals wrote nothing: the stored settings stay as the successful change left them.
+			assert.equal(ref.proxy?.value, "http://127.0.0.1:7890");
+			assert.equal(ref.degoogUrl?.value, "https://degoog.example");
 		});
 	});
 });

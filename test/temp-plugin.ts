@@ -35,6 +35,10 @@ export const RUNTIME_PACKAGES = [
 	"node_modules/htmlparser2/node_modules/dom-serializer/node_modules/entities",
 	"node_modules/nth-check",
 	"node_modules/uhyphen",
+	"node_modules/pdf-parse",
+	"node_modules/pdf-parse/node_modules/debug",
+	"node_modules/node-ensure",
+	"node_modules/ms",
 ];
 
 /** Copies the plugin (facets, manifest, package.json and runtime dependencies) into a new temporary folder. */

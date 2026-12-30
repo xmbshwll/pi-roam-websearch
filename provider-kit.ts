@@ -1,3 +1,5 @@
+import { netFetch } from "./net.ts";
+
 // Shared pieces of the search providers: result shapes, domain filters, recency cutoffs, a small fetch wrapper that
 // redacts credentials from errors, and a concurrency limiter. Adapted from pi-web-access (MIT, (c) Nico Bailon).
 
@@ -159,7 +161,7 @@ export async function fetchJson(
 	const { label, timeoutMs = SEARCH_TIMEOUT_MS, signal, secret } = options;
 	let response: Response;
 	try {
-		response = await fetch(url, {
+		response = await netFetch(url, {
 			...init,
 			signal: withTimeout(timeoutMs, signal),
 		});

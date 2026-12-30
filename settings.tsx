@@ -34,16 +34,17 @@ import {
 	type WebSearchSwitch,
 	type WebSearchTool,
 	WebSearchToolsKind,
-	type WebSearchValues,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { KEYED_PROVIDERS, PROVIDER_IDS, PROVIDER_TITLES } from "./provider-meta.ts";
+import { PROVIDER_IDS, PROVIDER_TITLES, SECRET_NAMES } from "./provider-meta.ts";
 
 /** Each tool's label, by its name. */
-const TOOL_LABELS = { search: "toolSearch", fetch: "toolFetch", content: "toolContent" } as const satisfies Record<
-	WebSearchTool,
-	string
->;
+const TOOL_LABELS = {
+	search: "toolSearch",
+	fetch: "toolFetch",
+	content: "toolContent",
+	source_check: "toolSourceCheck",
+} as const satisfies Record<WebSearchTool, string>;
 
 /** Each key row's label, by provider. */
 const KEY_LABELS = {
@@ -53,6 +54,31 @@ const KEY_LABELS = {
 	perplexity: "keyPerplexity",
 	jina: "keyJina",
 	firecrawl: "keyFirecrawl",
+	openai: "keyOpenai",
+	gemini: "keyGemini",
+	xai: "keyXai",
+	mistral: "keyMistral",
+	deepseek: "keyDeepseek",
+	ollama: "keyOllama",
+	kagi: "keyKagi",
+	bocha: "keyBocha",
+	valyu: "keyValyu",
+	you: "keyYou",
+	linkup: "keyLinkup",
+	parallel: "keyParallel",
+	anysearch: "keyAnysearch",
+	keenable: "keyKeenable",
+	ceramic: "keyCeramic",
+	tinyfish: "keyTinyfish",
+	searchinfinity: "keySearchinfinity",
+	querit: "keyQuerit",
+	degoog: "keyDegoog",
+	ninerouter: "keyNinerouter",
+	cloudflare: "keyCloudflare",
+	tabstack: "keyTabstack",
+	zai: "keyZai",
+	baizhi: "keyBaizhi",
+	github: "keyGithub",
 } as const satisfies Record<KeyedProvider, string>;
 
 /** The inline character limits offered. */
@@ -62,8 +88,13 @@ type Settings = ThingSettingsProps<typeof WebSearchToolsKind>;
 type Held = Settings["held"];
 type Edit = NonNullable<Held["can"]["edit"]>;
 
-/** The settings as the form edits them. */
-type Fields = WebSearchValues & { readonly disabled: readonly WebSearchSwitch[] };
+/** The settings the make form edits (the advanced fields keep their defaults or the overridden thing's values). */
+type Fields = {
+	readonly disabled: readonly WebSearchSwitch[];
+	readonly provider: ProviderChoice;
+	readonly searxngUrl: string;
+	readonly maxInlineChars: number;
+};
 
 /** What the make form hands over. */
 type Props = MakeProps<{
@@ -74,7 +105,12 @@ type Props = MakeProps<{
 }>;
 
 /** The kind's first values: every switch on and the default settings. */
-const FIRST: Fields = { disabled: [], ...FIRST_VALUES };
+const FIRST: Fields = {
+	disabled: [],
+	provider: FIRST_VALUES.provider,
+	searxngUrl: FIRST_VALUES.searxngUrl,
+	maxInlineChars: FIRST_VALUES.maxInlineChars,
+};
 
 /** What the make form reads of the web search tools it overrides. */
 const READ = ["disabled", "provider", "searxngUrl", "maxInlineChars"] as const;
@@ -128,7 +164,13 @@ function MakeForm({ blocked, onState, prefill, start }: Props & { readonly start
 						checked={!fields.disabled.includes(tool)}
 						data={{ "data-web-search-switch": tool }}
 						description={
-							tool === "fetch" ? t("toolFetchLine") : tool === "content" ? t("toolContentLine") : undefined
+							tool === "fetch"
+								? t("toolFetchLine")
+								: tool === "content"
+									? t("toolContentLine")
+									: tool === "source_check"
+										? t("toolSourceCheckLine")
+										: undefined
 						}
 						key={tool}
 						label={t(TOOL_LABELS[tool])}
@@ -158,6 +200,14 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 	const provider = useWatch(held.can.read?.provider);
 	const searxngUrl = useWatch(held.can.read?.searxngUrl);
 	const maxInlineChars = useWatch(held.can.read?.maxInlineChars);
+	const proxy = useWatch(held.can.read?.proxy);
+	const ssrfAllowRanges = useWatch(held.can.read?.ssrfAllowRanges);
+	const cloudflareAccountId = useWatch(held.can.read?.cloudflareAccountId);
+	const ninerouterUrl = useWatch(held.can.read?.ninerouterUrl);
+	const degoogUrl = useWatch(held.can.read?.degoogUrl);
+	const customSearchProviders = useWatch(held.can.read?.customSearchProviders);
+	const providerBaseUrls = useWatch(held.can.read?.providerBaseUrls);
+	const browserCookies = useWatch(held.can.read?.browserCookies);
 	const keyed = useWatch(held.can.read?.keyed);
 	const edit = readOnly ? undefined : held.can.edit;
 	if (
@@ -165,22 +215,115 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 		provider === undefined ||
 		searxngUrl === undefined ||
 		maxInlineChars === undefined ||
+		proxy === undefined ||
+		ssrfAllowRanges === undefined ||
+		cloudflareAccountId === undefined ||
+		ninerouterUrl === undefined ||
+		degoogUrl === undefined ||
+		customSearchProviders === undefined ||
+		providerBaseUrls === undefined ||
+		browserCookies === undefined ||
 		keyed === undefined
 	)
 		return null;
+	const advancedSettings = [
+		{
+			dataKey: "data-web-search-proxy",
+			field: "proxy",
+			label: t("proxyLabel"),
+			note: t("proxyNote"),
+			placeholder: "http://127.0.0.1:7890",
+			value: proxy,
+		},
+		{
+			dataKey: "data-web-search-ssrf",
+			field: "ssrfAllowRanges",
+			label: t("ssrfLabel"),
+			note: t("ssrfNote"),
+			placeholder: "198.18.0.0/15",
+			value: ssrfAllowRanges,
+		},
+		{
+			dataKey: "data-web-search-cloudflare",
+			field: "cloudflareAccountId",
+			label: t("cloudflareAccountLabel"),
+			note: t("cloudflareAccountNote"),
+			placeholder: "",
+			value: cloudflareAccountId,
+		},
+		{
+			dataKey: "data-web-search-ninerouter",
+			field: "ninerouterUrl",
+			label: t("ninerouterLabel"),
+			note: t("ninerouterNote"),
+			placeholder: "https://your-router/v1",
+			value: ninerouterUrl,
+		},
+		{
+			dataKey: "data-web-search-degoog",
+			field: "degoogUrl",
+			label: t("degoogLabel"),
+			note: t("degoogNote"),
+			placeholder: "https://degoog.org",
+			value: degoogUrl,
+		},
+		{
+			dataKey: "data-web-search-custom",
+			field: "customSearchProviders",
+			label: t("customProvidersLabel"),
+			note: t("customProvidersNote"),
+			placeholder: "",
+			value: customSearchProviders,
+		},
+		{
+			dataKey: "data-web-search-base-urls",
+			field: "providerBaseUrls",
+			label: t("providerBaseUrlsLabel"),
+			note: t("providerBaseUrlsNote"),
+			placeholder: "",
+			value: providerBaseUrls,
+		},
+		{
+			dataKey: "data-web-search-browser-cookies",
+			field: "browserCookies",
+			label: t("browserCookiesLabel"),
+			note: t("browserCookiesNote"),
+			placeholder: "on",
+			value: browserCookies,
+		},
+	] as const satisfies readonly {
+		readonly dataKey: string;
+		readonly field: TextSettingField;
+		readonly label: string;
+		readonly note: string;
+		readonly placeholder: string;
+		readonly value: string;
+	}[];
 	return (
 		<Stack data-web-search-settings gap="xxSmall">
 			<RowNote>{t("toolsNote")}</RowNote>
 			<SwitchRows disabled={disabled} edit={edit} held={held} />
 			<RowList data={{ "data-web-search-settings": "" }}>
 				<ProviderRow edit={edit} held={held} provider={provider} />
-				<SearxngRow edit={edit} held={held} url={searxngUrl} />
+				<TextSettingRow
+					dataKey="data-web-search-searxng"
+					edit={edit}
+					field="searxngUrl"
+					held={held}
+					label={t("searxngLabel")}
+					note={t("searxngNote")}
+					placeholder={t("searxngPlaceholder")}
+					value={searxngUrl}
+				/>
 				<LimitSetting edit={edit} held={held} value={maxInlineChars} />
+				{advancedSettings.map((setting) => (
+					<TextSettingRow key={setting.field} edit={edit} held={held} {...setting} />
+				))}
 			</RowList>
 			<RowHeading>{t("keysHeading")}</RowHeading>
 			<RowNote>{t("keysNote")}</RowNote>
 			<RowList data={{ "data-web-search-keys": "" }}>
-				{KEYED_PROVIDERS.map((keyedProvider) => (
+				{SECRET_NAMES.map((keyedProvider) => (
 					<KeyRows
 						edit={edit}
 						held={held}
@@ -261,7 +404,13 @@ function SwitchRows({
 					checked={!disabled.includes(tool)}
 					data={{ "data-web-search-switch": tool }}
 					description={
-						tool === "fetch" ? t("toolFetchLine") : tool === "content" ? t("toolContentLine") : undefined
+						tool === "fetch"
+							? t("toolFetchLine")
+							: tool === "content"
+								? t("toolContentLine")
+								: tool === "source_check"
+									? t("toolSourceCheckLine")
+									: undefined
 					}
 					disabled={action.pending}
 					key={tool}
@@ -315,26 +464,54 @@ function ProviderRow({
 	);
 }
 
-/** The SearXNG base URL: typed in place, saved on Enter; blank turns it off. */
-function SearxngRow({ url, edit, held }: { readonly url: string; readonly edit?: Edit; readonly held: Held }) {
+/** A text setting typed in place, saved on Enter; blank turns it off. Errors appear below the row until retried. */
+type TextSettingField =
+	| "searxngUrl"
+	| "proxy"
+	| "ssrfAllowRanges"
+	| "cloudflareAccountId"
+	| "ninerouterUrl"
+	| "degoogUrl"
+	| "customSearchProviders"
+	| "providerBaseUrls"
+	| "browserCookies";
+
+function TextSettingRow({
+	field,
+	value,
+	label,
+	note,
+	placeholder,
+	dataKey,
+	edit,
+	held,
+}: {
+	readonly field: TextSettingField;
+	readonly value: string;
+	readonly label: string;
+	readonly note: string;
+	readonly placeholder: string;
+	readonly dataKey: string;
+	readonly edit?: Edit;
+	readonly held: Held;
+}) {
 	const action = useAction(held);
-	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<string>();
-	const shown = draft ?? url;
+	const shown = draft ?? value;
 	const save = async () => {
 		if (edit === undefined || draft === undefined) return;
-		if (draft.trim() === url) return setDraft(undefined);
+		if (draft.trim() === value) return setDraft(undefined);
 		const sent = draft;
-		const result = await action.overlap((ctx) => edit.configure({ searxngUrl: sent }, ctx));
+		const result = await action.overlap((ctx) => edit.configure({ [field]: sent }, ctx));
 		if (result.kind === "done") setDraft((now) => (now === sent ? undefined : now));
 	};
 	return (
 		<>
 			<InputRow
-				data={{ "data-web-search-searxng": "" }}
-				description={t("searxngNote")}
-				label={t("searxngLabel")}
-				placeholder={t("searxngPlaceholder")}
+				data={{ [dataKey]: "" }}
+				description={note}
+				label={label}
+				placeholder={placeholder}
 				value={shown}
 				onChange={edit === undefined ? () => undefined : setDraft}
 				onSubmit={edit === undefined ? undefined : () => void save()}
@@ -420,7 +597,7 @@ function KeyRows({
 				<ActionRow
 					danger
 					disabled={remove.pending}
-					label={t("removeKey", PROVIDER_TITLES[provider])}
+					label={t("removeKey", provider === "github" ? t("githubTitle") : PROVIDER_TITLES[provider])}
 					onChoose={() => void remove.run((ctx) => edit.removeKey({ provider }, ctx))}
 				/>
 			) : null}

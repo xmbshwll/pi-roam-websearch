@@ -30,6 +30,28 @@ describe("providerReady", () => {
 		});
 		assert.deepEqual(providerReady("exa", { provider: "auto", searxngUrl: "", keys: {} }), { ready: true });
 		assert.deepEqual(providerReady("duckduckgo", { provider: "auto", searxngUrl: "", keys: {} }), { ready: true });
+		assert.match(
+			(providerReady("gemini-web", { provider: "auto", searxngUrl: "", keys: {} }) as { why: string }).why,
+			/needs browser cookies/,
+		);
+		assert.deepEqual(
+			providerReady("gemini-web", { provider: "auto", searxngUrl: "", keys: {}, browserCookies: "on" }),
+			{ ready: true },
+		);
+		assert.equal(
+			(
+				providerReady("cloudflare", { provider: "auto", searxngUrl: "", keys: { cloudflare: "t" } }) as {
+					why: string;
+				}
+			).why.includes("account ID"),
+			true,
+		);
+		assert.equal(
+			(providerReady("ninerouter", { provider: "auto", searxngUrl: "", keys: {} }) as { why: string }).why.includes(
+				"base URL",
+			),
+			true,
+		);
 	});
 });
 
@@ -187,5 +209,37 @@ describe("searchQueries", () => {
 				);
 			},
 		);
+	});
+
+	describe("custom providers through searchQuery", () => {
+		it("routes a named custom provider to its configured request and maps the results", async () => {
+			await withFetch(
+				(call) => {
+					assert.equal(call.url, "https://api.example/search?q=pi%20roam");
+					return json({ results: [{ title: "C", url: "https://pi.dev/c", snippet: "custom" }] });
+				},
+				async () => {
+					const answer = await searchQuery(
+						"pi roam",
+						options,
+						{
+							provider: "auto",
+							searxngUrl: "",
+							keys: {},
+							custom: {
+								myengine: {
+									url: "https://api.example/search?q={query}",
+									results: "results",
+									fields: { title: "title", url: "url", snippet: "snippet" },
+								},
+							},
+						},
+						"myengine",
+					);
+					assert.equal(answer.provider, "myengine");
+					assert.deepEqual(answer.results, [{ title: "C", url: "https://pi.dev/c", snippet: "custom" }]);
+				},
+			);
+		});
 	});
 });

@@ -2,6 +2,7 @@
 // needs no account: the zero-config default of pi-web-access, carried over. Its MCP parsing, advanced-tool filter
 // handling and result shaping follow pi-web-access (`exa.ts`, MIT, (c) Nico Bailon).
 
+import { netFetch } from "./net.ts";
 import {
 	errorMessage,
 	fetchJson,
@@ -141,7 +142,7 @@ async function callExaMcp(toolName: string, args: Record<string, unknown>, signa
 	});
 	const deadline = withTimeout(EXA_TIMEOUT_MS, signal);
 	for (let retries = 0; ; retries++) {
-		const response = await fetch(`${EXA_MCP_URL}?tools=${toolName}`, {
+		const response = await netFetch(`${EXA_MCP_URL}?tools=${toolName}`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",

@@ -1,7 +1,8 @@
-// The agents' web search tools (behind code mode): `search`, `fetch` and `content`. The first two run their network
-// work on the server through the held thing's methods (`use.search`, `use.fetch`), so API keys never reach the worker;
-// the worker keeps the full answers in its bounded cache (`cache.ts`) for `content` to page through. Each answer is
-// cut to the thing's inline limit (`maxInlineChars`) and names the responseId to read the rest.
+// The agents' web search tools (behind code mode): `search`, `fetch`, `content` and `source_check`. Search, fetch and
+// source check run their network work on the server through the held thing's methods (`use.search`, `use.fetch`,
+// `use.sourceCheck`), so API keys never reach the worker; the worker keeps the full answers in its bounded cache
+// (`cache.ts`) for `content` to page through. Each answer is cut to the thing's inline limit (`maxInlineChars`) and
+// names the responseId to read the rest. Fetched images ride along as image blocks beside the text.
 
 import {
 	arr,
@@ -19,32 +20,43 @@ import {
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ResponseCache, type StoredItem, type StoredResponse } from "./cache.ts";
 import {
+	FetchedImage,
 	FetchMode,
 	type FetchOutcome,
-	ProviderChoice,
 	QueryAnswer,
 	RecencyFilter,
+	ResearchArtifact,
+	type SearchHit,
 	type SearchOutcome,
+	SourceCheckArgs,
+	type SourceCheckOutcome,
 } from "./contract.ts";
-import { CONTENT_TOOL, FETCH_TOOL, SEARCH_TOOL } from "./own.ts";
+import { CONTENT_TOOL, FETCH_TOOL, SEARCH_TOOL, SOURCE_CHECK_TOOL } from "./own.ts";
 import { PROVIDER_TITLES, type ProviderId } from "./provider-meta.ts";
+import { formatSourceCheck } from "./source-check.ts";
 
-/** The worker's stored responses, shared by the three tools. */
+/** The worker's stored responses, shared by the tools. */
 const cache = new ResponseCache();
 
 /** What the server-side held thing offers for one call (the `use` reference's methods, structurally). */
 export type SearchRunner = {
 	search(
 		args: {
-			queries: readonly string[];
-			provider?: ProviderChoice;
+			queries: string[];
+			provider?: string;
 			numResults?: number;
 			recencyFilter?: RecencyFilter;
-			domainFilter?: readonly string[];
+			domainFilter?: string[];
+			model?: string;
+			workflow?: "none" | "auto-summary" | "summary-review";
 		},
 		context: Context,
 	): Promise<SearchOutcome>;
-	fetch(args: { urls: readonly string[]; mode?: FetchMode }, context: Context): Promise<FetchOutcome>;
+	fetch(
+		args: { urls: string[]; mode?: FetchMode; prompt?: string; model?: string; timestamp?: string; frames?: number },
+		context: Context,
+	): Promise<FetchOutcome>;
+	sourceCheck(args: SourceCheckArgs, context: Context): Promise<SourceCheckOutcome>;
 };
 
 const ProviderLabel = (provider: string): string =>
@@ -83,10 +95,11 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 		name: SEARCH_TOOL,
 		description:
 			"Searches the web: pass `query` or `queries` (up to five, searched separately), optional `provider` (a name " +
-			'like "brave" or "duckduckgo", or "auto"), `numResults` (1-20), `recencyFilter` (day, week, month, year) and ' +
-			"`domainFilter` (domains; prefix with `-` to exclude). Each query answers the provider that answered and its " +
-			"results (title, url, snippet), plus a `responseId` to read the full stored results with the content tool. " +
-			"When a provider fails the error says why and other providers may answer in `auto`.",
+			'like "brave" or "duckduckgo", or "auto"), `numResults` (1-20), `recencyFilter` (day, week, month, year), ' +
+			"`domainFilter` (domains; prefix with `-` to exclude) and `model` (for OpenAI, xAI, Mistral or Gemini). Each " +
+			"query answers the provider that answered and its results (title, url, snippet), plus a `responseId` to read " +
+			"the full stored results with the content tool. When a provider fails the error says why and other providers " +
+			"may answer in `auto`.",
 		parameters: obj({
 			query: opt(described(str({ min: 1, max: 500 }), "One search query.")),
 			queries: opt(
@@ -96,7 +109,10 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 				),
 			),
 			provider: opt(
-				described(ProviderChoice, 'Search with this provider only (a provider name or "auto" for the chain).'),
+				described(
+					str({ min: 1, max: 100 }),
+					'Search with this provider only (a provider name, a custom provider from Settings, or "auto" for the chain).',
+				),
 			),
 			numResults: opt(described(int({ min: 1, max: 20 }), "Results per query, 5 by default, at most 20.")),
 			recencyFilter: opt(described(RecencyFilter, "Only results from the last day, week, month or year.")),
@@ -108,10 +124,24 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 					"Limit results to these domains, or exclude them with a leading -.",
 				),
 			),
+			model: opt(
+				described(str({ min: 1, max: 200 }), "A model id for this call only (OpenAI, xAI, Mistral, Gemini)."),
+			),
+			workflow: opt(
+				described(
+					oneOf("none", "auto-summary", "summary-review"),
+					"`none` (default) returns raw results; `auto-summary` adds a model-written summary (Gemini or OpenAI key, else a deterministic one); `summary-review` the same, for review against the numbered sources.",
+				),
+			),
 		}),
 		structuredOutputSchema: obj({
 			responseId: str(),
 			queries: arr(QueryAnswer),
+			summary: opt(str()),
+			summaryBy: opt(oneOf("gemini", "openai", "deterministic")),
+			summaryNote: opt(str()),
+			review: opt(oneOf("approved", "cancelled", "expired")),
+			reviewEdited: opt(bool()),
 		}),
 		execute: async (args, _api, context) => {
 			const queries = oneOrMany("query", "queries", args.query, args.queries, "search");
@@ -122,6 +152,8 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 					...(args.numResults === undefined ? {} : { numResults: args.numResults }),
 					...(args.recencyFilter === undefined ? {} : { recencyFilter: args.recencyFilter }),
 					...(args.domainFilter === undefined ? {} : { domainFilter: args.domainFilter }),
+					...(args.model === undefined ? {} : { model: args.model }),
+					...(args.workflow === undefined ? {} : { workflow: args.workflow }),
 				},
 				context,
 			);
@@ -139,9 +171,31 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 				if (answer.error !== undefined) out.error = answer.error;
 				return out;
 			});
-			const text = searchText(responseId, answers, maxInlineChars);
-			return { output: [{ type: "text" as const, text }], structuredOutput: { responseId, queries: answers } };
+			const text = searchText(responseId, answers, maxInlineChars, outcome);
+			const structured: {
+				responseId: string;
+				queries: QueryAnswer[];
+				summary?: string;
+				summaryBy?: "gemini" | "openai" | "deterministic";
+				summaryNote?: string;
+				review?: "approved" | "cancelled" | "expired";
+				reviewEdited?: boolean;
+			} = { responseId, queries: answers };
+			if (outcome.summary !== undefined) structured.summary = outcome.summary;
+			if (outcome.summaryBy !== undefined) structured.summaryBy = outcome.summaryBy;
+			if (outcome.summaryNote !== undefined) structured.summaryNote = outcome.summaryNote;
+			if (outcome.review !== undefined) structured.review = outcome.review;
+			if (outcome.reviewEdited === true) structured.reviewEdited = true;
+			return { output: [{ type: "text" as const, text }], structuredOutput: structured };
 		},
+	});
+}
+
+/** Adds numbered results (title, URL, snippet) to `lines`. */
+function appendResultLines(lines: string[], results: readonly SearchHit[]): void {
+	results.forEach((result, index) => {
+		lines.push("", `${index + 1}. ${result.title}`, `   ${result.url}`);
+		if (result.snippet) lines.push(`   ${result.snippet}`);
 	});
 }
 
@@ -151,17 +205,36 @@ function storedQueryText(answer: QueryAnswer): string {
 	const lines: string[] = [];
 	if (answer.provider !== undefined) lines.push(`Provider: ${ProviderLabel(answer.provider)}`);
 	if (answer.answer !== undefined && answer.answer.trim() !== "") lines.push("", "Answer:", answer.answer.trim());
-	answer.results.forEach((result, index) => {
-		lines.push("", `${index + 1}. ${result.title}`, `   ${result.url}`);
-		if (result.snippet) lines.push(`   ${result.snippet}`);
-	});
+	appendResultLines(lines, answer.results);
 	if (answer.error !== undefined) lines.push("", `Note: ${answer.error}`);
 	return lines.join("\n").trim();
 }
 
-function searchText(responseId: string, queries: readonly QueryAnswer[], maxInlineChars: number): string {
+/** How a summary-review ended, as the summary's tag in the tool text; undefined when it was not reviewed. */
+function reviewTag(outcome: SearchOutcome): string | undefined {
+	if (outcome.review === undefined) return undefined;
+	if (outcome.review !== "approved") return `not reviewed: review ${outcome.review}`;
+	return outcome.reviewEdited === true ? "reviewed and edited by person" : "reviewed by person";
+}
+
+function searchText(
+	responseId: string,
+	queries: readonly QueryAnswer[],
+	maxInlineChars: number,
+	outcome?: SearchOutcome,
+): string {
 	const footer = `\n\nresponseId: ${responseId} — call ${CONTENT_TOOL}({ responseId: "${responseId}", queryIndex: 0, offset: 0, limit: ${maxInlineChars} }) for the full stored results.`;
 	const parts: string[] = [];
+	if (outcome?.summary !== undefined) {
+		const review = reviewTag(outcome);
+		const tags = [
+			...(outcome.summaryBy === undefined ? [] : [outcome.summaryBy]),
+			...(review === undefined ? [] : [review]),
+		];
+		const by = tags.length === 0 ? "" : ` (${tags.join(", ")})`;
+		const note = outcome.summaryNote === undefined ? "" : `\n[${outcome.summaryNote}]`;
+		parts.push(`Summary${by}:\n${outcome.summary}${note}`);
+	}
 	for (const answer of queries) {
 		if (answer.error !== undefined && answer.results.length === 0) {
 			parts.push(`Search "${answer.query}" failed: ${answer.error}`);
@@ -172,10 +245,7 @@ function searchText(responseId: string, queries: readonly QueryAnswer[], maxInli
 		if (answer.answer !== undefined && answer.answer.trim() !== "") {
 			lines.push("", "Answer:", answer.answer.trim());
 		}
-		answer.results.forEach((result, index) => {
-			lines.push("", `${index + 1}. ${result.title}`, `   ${result.url}`);
-			if (result.snippet) lines.push(`   ${result.snippet}`);
-		});
+		appendResultLines(lines, answer.results);
 		parts.push(lines.join("\n"));
 	}
 	const body = parts.join("\n\n");
@@ -188,10 +258,12 @@ export function fetchTool(runner: SearchRunner, maxInlineChars: number) {
 	return defineTool({
 		name: FETCH_TOOL,
 		description:
-			"Reads web pages: pass `url` or `urls` (up to five http(s) URLs) and optional `mode` (`readable`, the " +
-			"default, returns the page as readable Markdown; `raw` returns the exact textual body). HTML, text, JSON and " +
-			"PDF pages are handled; loopback and private network addresses are refused. Answers each page's title and " +
-			"text (cut to the inline limit) and a `responseId` to page through the full text with the content tool.",
+			"Reads a URL: pass `url` or `urls` (up to five http(s) URLs), optional `mode` (`readable`, the default, " +
+			"returns readable Markdown; `raw` returns the exact textual body). Reads ordinary pages (HTML, text, JSON); " +
+			"PDFs as text; images directly; GitHub repositories, files, issues and pull requests; YouTube captions as a " +
+			"transcript, or with `prompt` and a Gemini API key Gemini's answer about the video. Loopback and private " +
+			"network addresses are refused. Answers each page's title and text (cut to the inline limit), images as image " +
+			"blocks, and a `responseId` to page through the full text with the content tool.",
 		parameters: obj({
 			url: opt(described(str({ min: 1, max: 2_000 }), "One http(s) URL to read.")),
 			urls: opt(
@@ -201,6 +273,25 @@ export function fetchTool(runner: SearchRunner, maxInlineChars: number) {
 				),
 			),
 			mode: opt(described(FetchMode, "`readable` (the default) returns Markdown; `raw` returns the textual body.")),
+			prompt: opt(
+				described(
+					str({ min: 1, max: 4_000 }),
+					"A question about a YouTube video, answered by Gemini API (needs a Gemini API key in Settings).",
+				),
+			),
+			model: opt(described(str({ min: 1, max: 200 }), "A Gemini model id for `prompt` on a YouTube video.")),
+			timestamp: opt(
+				described(
+					str({ min: 1, max: 40 }),
+					'Extract frame(s) at a time or range: "85", "1:23", "1:23:45" or "23:41-25:00" (YouTube or a local video).',
+				),
+			),
+			frames: opt(
+				described(
+					int({ min: 1, max: 12 }),
+					"Frames to extract (1–12): with a range spread across it, with a timestamp 5 s apart, alone across the whole video.",
+				),
+			),
 		}),
 		structuredOutputSchema: obj({
 			responseId: str(),
@@ -210,12 +301,24 @@ export function fetchTool(runner: SearchRunner, maxInlineChars: number) {
 					title: str(),
 					content: str(),
 					error: opt(str()),
+					image: opt(FetchedImage),
+					images: opt(arr(FetchedImage)),
 				}),
 			),
 		}),
 		execute: async (args, _api, context) => {
 			const urls = oneOrMany("url", "urls", args.url, args.urls, "fetch");
-			const outcome = await runner.fetch({ urls, ...(args.mode === undefined ? {} : { mode: args.mode }) }, context);
+			const outcome = await runner.fetch(
+				{
+					urls,
+					...(args.mode === undefined ? {} : { mode: args.mode }),
+					...(args.prompt === undefined ? {} : { prompt: args.prompt }),
+					...(args.model === undefined ? {} : { model: args.model }),
+					...(args.timestamp === undefined ? {} : { timestamp: args.timestamp }),
+					...(args.frames === undefined ? {} : { frames: args.frames }),
+				},
+				context,
+			);
 			const items: StoredItem[] = outcome.pages.map((page) => ({
 				kind: "url",
 				label: page.url,
@@ -223,19 +326,44 @@ export function fetchTool(runner: SearchRunner, maxInlineChars: number) {
 				...(page.error === undefined ? {} : { error: page.error }),
 			}));
 			const responseId = cache.put("fetch", items);
-			const pages = outcome.pages.map((page) => ({
-				url: page.url,
-				title: page.title,
-				content: page.content,
-				...(page.error === undefined ? {} : { error: page.error }),
-			}));
+			const pages = outcome.pages.map((page) => {
+				const out: ToolPage = {
+					url: page.url,
+					title: page.title,
+					content: page.content,
+					...(page.error === undefined ? {} : { error: page.error }),
+				};
+				if (page.image !== undefined) out.image = page.image;
+				if (page.images !== undefined) out.images = page.images;
+				return out;
+			});
 			const text = fetchText(responseId, pages, maxInlineChars);
-			return { output: [{ type: "text" as const, text }], structuredOutput: { responseId, urls: pages } };
+			const images = pages.flatMap((page) => [
+				...(page.image === undefined
+					? []
+					: [{ type: "image" as const, data: page.image.data, mimeType: page.image.mimeType }]),
+				...(page.images ?? []).map((image) => ({
+					type: "image" as const,
+					data: image.data,
+					mimeType: image.mimeType,
+				})),
+			]);
+			return {
+				output: [{ type: "text" as const, text }, ...images],
+				structuredOutput: { responseId, urls: pages },
+			};
 		},
 	});
 }
 
-type ToolPage = { url: string; title: string; content: string; error?: string };
+type ToolPage = {
+	url: string;
+	title: string;
+	content: string;
+	error?: string;
+	image?: { data: string; mimeType: string; width?: number; height?: number };
+	images?: Array<{ data: string; mimeType: string; width?: number; height?: number }>;
+};
 
 function pageHead(page: ToolPage): string {
 	return page.title.trim() === "" ? page.url : `${page.title.trim()}\n${page.url}`;
@@ -259,9 +387,43 @@ function fetchText(responseId: string, pages: readonly ToolPage[], maxInlineChar
 	return blocks.join("\n\n") + footer;
 }
 
+/** The `source_check` tool: gathers evidence for a claim through the held thing's server method and stores the artifact. */
+export function sourceCheckTool(runner: SearchRunner, maxInlineChars: number) {
+	return defineTool({
+		name: SOURCE_CHECK_TOOL,
+		description:
+			"Gathers evidence for a claim: pass `claim` (the assertion to check), optional `queries` (search queries; the " +
+			"claim itself when left out; up to eight), `numResults` (per query; at most 20 sources in all), " +
+			"`fetchContent: true` (read the top 5 pages so passages have exact offsets), `recencyFilter`, `domainFilter` " +
+			"and `provider`. Returns a research artifact with deduplicated sources, passages (snippets and the page " +
+			"sentences that share the most words with the claim, with their offsets and SHA-256 hashes) and an " +
+			"assessment (`unclear` when passages were found, `missing-evidence` when none were). The tool never judges " +
+			"support or contradiction: review the cited passages. A `responseId` reads the full JSON artifact with the " +
+			"content tool.",
+		parameters: SourceCheckArgs,
+		structuredOutputSchema: obj({ responseId: str(), artifact: ResearchArtifact }),
+		execute: async (args, _api, context) => {
+			const outcome = await runner.sourceCheck(args, context);
+			const artifact = outcome.artifact;
+			const responseId = cache.put("source_check", [
+				{ kind: "claim", label: artifact.query, text: JSON.stringify(artifact, null, 2) },
+			]);
+			let text = formatSourceCheck(artifact, { responseId, contentTool: CONTENT_TOOL });
+			if (text.length > maxInlineChars) {
+				const notice = `\n\n[…cut; read the full artifact with ${CONTENT_TOOL}({ responseId: "${responseId}", offset: 0 })]`;
+				text = text.slice(0, Math.max(0, maxInlineChars - notice.length)) + notice;
+			}
+			return { output: [{ type: "text" as const, text }], structuredOutput: { responseId, artifact } };
+		},
+	});
+}
+
 /** What `content` takes. */
 const ContentParams = obj({
-	responseId: described(str({ min: 1, max: 100 }), "The responseId an earlier search or fetch answered."),
+	responseId: described(
+		str({ min: 1, max: 100 }),
+		"The responseId an earlier search, fetch or source_check answered.",
+	),
 	queryIndex: opt(described(int({ min: 0 }), "Pick the stored query at this index (0-based).")),
 	query: opt(described(str({ min: 1, max: 500 }), "Pick the stored query with this exact text.")),
 	urlIndex: opt(described(int({ min: 0 }), "Pick the stored URL at this index (0-based).")),
@@ -284,7 +446,7 @@ type FoundMatch = { item: number; label: string; offset: number; excerpt: string
 /** What `content` answers as structured output. */
 type ContentValue = {
 	responseId: string;
-	kind: "search" | "fetch" | "none";
+	kind: "search" | "fetch" | "source_check" | "none";
 	found: "none" | "list" | "slice" | "matches" | "error";
 	text: string;
 	items?: ListedItem[];
@@ -300,21 +462,22 @@ function contentReply(value: ContentValue) {
 	return { output: [{ type: "text" as const, text: value.text }], structuredOutput: value };
 }
 
-/** The `content` tool: reads more of a stored search or fetch answer by its responseId. */
+/** The `content` tool: reads more of a stored search, fetch or source_check answer by its responseId. */
 export function contentTool(maxInlineChars: number) {
 	return defineTool({
 		name: CONTENT_TOOL,
 		description:
-			"Reads stored results from an earlier search or fetch: pass its `responseId`. Pick a stored query with " +
-			"`queryIndex` (or `query`, its text) or a fetched page with `urlIndex` (or `url`); a call with one of them " +
-			"needs no picker. `offset` and `limit` page through the text (limit at most the inline limit, " +
+			"Reads stored results from an earlier search, fetch or source_check: pass its `responseId`. Pick a stored " +
+			"query with `queryIndex` (or `query`, its text) or a fetched page with `urlIndex` (or `url`); a call with one " +
+			"of them needs no picker. A source check has one stored artifact (JSON): read it with offset/limit or " +
+			"findText, no picker. `offset` and `limit` page through the text (limit at most the inline limit, " +
 			`${maxInlineChars} characters by default); \`findText\` instead returns the passages that match ` +
 			'(case-insensitive, or `findMode: "exact"`) with their offsets. Without a picker, a response of several ' +
 			"items lists them.",
 		parameters: ContentParams,
 		structuredOutputSchema: obj({
 			responseId: str(),
-			kind: oneOf("search", "fetch", "none"),
+			kind: oneOf("search", "fetch", "source_check", "none"),
 			found: oneOf("none", "list", "slice", "matches", "error"),
 			text: str(),
 			items: opt(arr(obj({ index: int(), label: str(), chars: int(), error: opt(str()) }))),
@@ -347,16 +510,24 @@ export function contentTool(maxInlineChars: number) {
 			if (args.urlIndex !== undefined && args.url !== undefined) {
 				throw invalid("args", "web-search: pass urlIndex or url, not both");
 			}
-			if (stored.kind === "search" && (args.urlIndex !== undefined || args.url !== undefined)) {
+			const hasQueryPicker = args.queryIndex !== undefined || args.query !== undefined;
+			const hasUrlPicker = args.urlIndex !== undefined || args.url !== undefined;
+			if (stored.kind === "search" && hasUrlPicker) {
 				throw invalid(
 					"args",
 					`web-search: responseId "${args.responseId}" holds search results; use queryIndex or query`,
 				);
 			}
-			if (stored.kind === "fetch" && (args.queryIndex !== undefined || args.query !== undefined)) {
+			if (stored.kind === "fetch" && hasQueryPicker) {
 				throw invalid(
 					"args",
 					`web-search: responseId "${args.responseId}" holds fetched pages; use urlIndex or url`,
+				);
+			}
+			if (stored.kind === "source_check" && (hasQueryPicker || hasUrlPicker)) {
+				throw invalid(
+					"args",
+					`web-search: responseId "${args.responseId}" holds a source check; no picker: use offset/limit or findText`,
 				);
 			}
 			return contentReply(readContent(stored, args, maxInlineChars));
@@ -370,8 +541,8 @@ function pickItem(
 	args: ContentArgs,
 ): { index: number; item: StoredItem } | { problem: string } | undefined {
 	const search = stored.kind === "search";
-	const index = search ? args.queryIndex : args.urlIndex;
-	const label = search ? args.query : args.url;
+	const index = search ? args.queryIndex : stored.kind === "fetch" ? args.urlIndex : undefined;
+	const label = search ? args.query : stored.kind === "fetch" ? args.url : undefined;
 	let chosen: number | undefined;
 	if (index !== undefined) {
 		if (index >= stored.items.length) {
@@ -400,7 +571,7 @@ function pickItem(
 }
 
 function pickerHint(stored: StoredResponse, index: number): string {
-	return stored.kind === "search" ? `queryIndex: ${index}` : `urlIndex: ${index}`;
+	return stored.kind === "search" ? `queryIndex: ${index}` : stored.kind === "fetch" ? `urlIndex: ${index}` : "";
 }
 
 function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: number): ContentValue {
@@ -409,8 +580,12 @@ function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: 
 	if (picked !== undefined && "problem" in picked) {
 		return { ...base, found: "error", text: picked.problem };
 	}
-	const picker = stored.kind === "search" ? (args.queryIndex ?? args.query) : (args.urlIndex ?? args.url);
-	const hasExplicitPick = picker !== undefined;
+	const picker =
+		stored.kind === "search"
+			? (args.queryIndex ?? args.query)
+			: stored.kind === "fetch"
+				? (args.urlIndex ?? args.url)
+				: undefined;
 
 	if (args.findText !== undefined) {
 		const targets: { index: number; item: StoredItem }[] =
@@ -441,7 +616,7 @@ function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: 
 		};
 	}
 
-	if (picked === undefined && !hasExplicitPick) {
+	if (picked === undefined && picker === undefined) {
 		if (args.offset !== undefined || args.limit !== undefined) {
 			const text = `responseId "${args.responseId}" holds ${stored.items.length} items; pick one with ${stored.kind === "search" ? "queryIndex or query" : "urlIndex or url"} before paging.`;
 			return { ...base, found: "error", text };
@@ -496,8 +671,9 @@ function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: 
 	const more = end < total;
 	const header = `[${index}] ${item.label} — characters ${start.toLocaleString("en-US")}–${end.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`;
 	const errorNote = item.error === undefined ? "" : `\nNote: ${item.error}`;
+	const hint = pickerHint(stored, index);
 	const moreNote = more
-		? `\n\n[More: call ${CONTENT_TOOL}({ responseId: "${args.responseId}", ${pickerHint(stored, index)}, offset: ${end}, limit: ${limit} })]`
+		? `\n\n[More: call ${CONTENT_TOOL}({ responseId: "${args.responseId}", ${hint === "" ? "" : `${hint}, `}offset: ${end}, limit: ${limit} })]`
 		: "";
 	const text = `${header}${errorNote}\n\n${slice}${moreNote}`;
 	return {

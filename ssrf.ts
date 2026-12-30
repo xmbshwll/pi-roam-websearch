@@ -1,9 +1,11 @@
 // The fetch guard for URLs a model supplies: HTTP(S) only, no loopback or private addresses, and every redirect hop
-// checked again so a public page cannot bounce a request onto the local network or a cloud metadata service.
+// checked again so a public page cannot bounce a request onto the local network or a cloud metadata service. CIDR
+// ranges in `allowRanges` (e.g. a TUN/fake-IP proxy's 198.18.0.0/15) are exempt from the private-address checks.
 // Adapted from pi-web-access (`ssrf-protection.ts`), MIT, (c) Nico Bailon; rewritten for Pi Roam with static imports.
 
 import { lookup as dnsLookup } from "node:dns/promises";
 import net from "node:net";
+import { netFetch } from "./net.ts";
 
 /** One resolved address; the shape `fetchRemoteUrl`'s injectable lookup answers (tests replace DNS with this). */
 export type LookupAddress = { address: string; family: number };
@@ -19,6 +21,8 @@ export type FetchGuardOptions = {
 	lookup?: Lookup;
 	/** Redirect hops allowed before the fetch fails; 5 by default. */
 	maxRedirects?: number;
+	/** CIDR ranges exempt from the private-address checks (e.g. a fake-IP proxy's 198.18.0.0/15). */
+	allowRanges?: readonly string[];
 	/** Abort signal of the caller. */
 	signal?: AbortSignal;
 };
@@ -37,9 +41,97 @@ function normalizeHostname(hostname: string): string {
 		.replace(/\.$/, "");
 }
 
+/** A parsed CIDR range: network address bytes (4 or 16) and prefix length. */
+export type Cidr = { readonly bytes: Uint8Array; readonly prefix: number };
+
+function parseIPv4Bytes(address: string): Uint8Array | null {
+	const parts = address.split(".");
+	if (parts.length !== 4) return null;
+	const bytes = new Uint8Array(4);
+	for (let index = 0; index < 4; index++) {
+		const value = Number(parts[index]);
+		if (!Number.isInteger(value) || value < 0 || value > 255) return null;
+		bytes[index] = value;
+	}
+	return bytes;
+}
+
+function parseIPv6Bytes(address: string): Uint8Array | null {
+	const groups = parseIPv6(address);
+	if (groups === null) return null;
+	const bytes = new Uint8Array(16);
+	for (let index = 0; index < 8; index++) {
+		bytes[index * 2] = groups[index]! >> 8;
+		bytes[index * 2 + 1] = groups[index]! & 0xff;
+	}
+	return bytes;
+}
+
+/** Parses CIDR strings ("198.18.0.0/15", "fd00::/8", or a bare address); throws naming the bad entry. */
+export function parseAllowRanges(entries: readonly string[]): Cidr[] {
+	const ranges: Cidr[] = [];
+	for (const raw of entries) {
+		const entry = raw.trim();
+		if (entry === "") continue;
+		const slash = entry.lastIndexOf("/");
+		const address = (slash >= 0 ? entry.slice(0, slash) : entry).trim();
+		const prefixText = slash >= 0 ? entry.slice(slash + 1).trim() : undefined;
+		if (prefixText !== undefined && !/^\d+$/.test(prefixText)) {
+			throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
+		}
+		const version = net.isIP(address);
+		if (version === 4) {
+			const bytes = parseIPv4Bytes(address);
+			const prefix = prefixText === undefined ? 32 : Number(prefixText);
+			if (bytes === null || prefix < 1 || prefix > 32) {
+				throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
+			}
+			ranges.push({ bytes, prefix });
+		} else if (version === 6) {
+			const bytes = parseIPv6Bytes(address);
+			const prefix = prefixText === undefined ? 128 : Number(prefixText);
+			if (bytes === null || prefix < 1 || prefix > 128) {
+				throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
+			}
+			ranges.push({ bytes, prefix });
+		} else {
+			throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
+		}
+	}
+	return ranges;
+}
+
+/** Whether `address` falls within any of `ranges` (same address family). */
+export function inRanges(address: string, ranges: readonly Cidr[]): boolean {
+	if (ranges.length === 0) return false;
+	const normalized = normalizeHostname(address);
+	const version = net.isIP(normalized);
+	const bytes = version === 4 ? parseIPv4Bytes(normalized) : version === 6 ? parseIPv6Bytes(normalized) : null;
+	if (bytes === null) return false;
+	for (const range of ranges) {
+		if (range.bytes.length !== bytes.length) continue;
+		const full = range.prefix >> 3;
+		const rest = range.prefix & 7;
+		let match = true;
+		for (let index = 0; index < full; index++) {
+			if (bytes[index] !== range.bytes[index]) {
+				match = false;
+				break;
+			}
+		}
+		if (match && rest > 0) {
+			const mask = (0xff << (8 - rest)) & 0xff;
+			if ((bytes[full]! & mask) !== (range.bytes[full]! & mask)) match = false;
+		}
+		if (match) return true;
+	}
+	return false;
+}
+
 /**
- * Checks that `rawUrl` is an HTTP(S) URL whose host is public (or loopback where allowed) and answers the parsed URL.
- * Every IP literal and every resolved address is checked; a name that cannot be resolved fails with which name.
+ * Checks that `rawUrl` is an HTTP(S) URL whose host is public (or loopback where allowed, or inside `allowRanges`) and
+ * answers the parsed URL. Every IP literal and every resolved address is checked; a name that cannot be resolved fails
+ * with which name.
  */
 export async function validateRemoteUrl(rawUrl: string | URL, options: FetchGuardOptions = {}): Promise<URL> {
 	let url: URL;
@@ -59,8 +151,9 @@ export async function validateRemoteUrl(rawUrl: string | URL, options: FetchGuar
 	}
 	if (hostname.endsWith(".localhost")) throw new Error(`Blocked internal hostname: ${hostname}`);
 
+	const ranges = parseAllowRanges(options.allowRanges ?? []);
 	if (net.isIP(hostname) !== 0) {
-		assertPublicAddress(hostname, hostname, options.allowLoopback === true);
+		if (!inRanges(hostname, ranges)) assertPublicAddress(hostname, hostname, options.allowLoopback === true);
 		return url;
 	}
 
@@ -72,14 +165,16 @@ export async function validateRemoteUrl(rawUrl: string | URL, options: FetchGuar
 		throw new Error(`Failed to resolve ${hostname}: ${message}`);
 	}
 	if (addresses.length === 0) throw new Error(`Failed to resolve ${hostname}: no addresses returned`);
-	for (const { address } of addresses) assertPublicAddress(address, hostname, options.allowLoopback === true);
+	for (const { address } of addresses) {
+		if (!inRanges(address, ranges)) assertPublicAddress(address, hostname, options.allowLoopback === true);
+	}
 	return url;
 }
 
 /**
  * Fetches `url` after `validateRemoteUrl`, following redirects by hand so each hop's target is checked too: a public
  * page that redirects to the local network or cloud metadata is refused. Non-redirect responses come back as they
- * are (including 4xx and 5xx; the caller reports them).
+ * are (including 4xx and 5xx; the caller reports them). Goes through the configured proxy when one is set.
  */
 export async function fetchRemoteUrl(
 	url: string | URL,
@@ -88,14 +183,11 @@ export async function fetchRemoteUrl(
 ): Promise<Response> {
 	const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
 	let current = await validateRemoteUrl(url, options);
-	const abort = () => {
-		options.signal?.throwIfAborted();
-	};
 	let requestInit = init;
 
 	for (let redirects = 0; redirects <= maxRedirects; redirects++) {
-		abort();
-		const response = await fetch(current, {
+		options.signal?.throwIfAborted();
+		const response = await netFetch(current, {
 			...requestInit,
 			redirect: "manual",
 			...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -110,6 +202,7 @@ export async function fetchRemoteUrl(
 		// Loopback is never allowed on a redirect hop: a permitted base URL must not pivot elsewhere.
 		current = await validateRemoteUrl(next, {
 			...(options.lookup === undefined ? {} : { lookup: options.lookup }),
+			...(options.allowRanges === undefined ? {} : { allowRanges: options.allowRanges }),
 		});
 		if (
 			response.status === 303 ||
@@ -118,7 +211,6 @@ export async function fetchRemoteUrl(
 			const { body: _body, ...rest } = requestInit;
 			requestInit = { ...rest, method: "GET" };
 		}
-		// The body of the redirect is not needed.
 		await response.body?.cancel().catch(() => undefined);
 	}
 

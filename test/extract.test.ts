@@ -3,9 +3,10 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fetchPage, MAX_PAGE_CHARS, readableFromHtml } from "../extract.ts";
+import { fetchPage, imageDimensions, MAX_PAGE_CHARS, readableFromHtml } from "../extract.ts";
 import type { LookupAddress } from "../ssrf.ts";
 import { text, withFetch } from "./fetch-stub.ts";
+import { makePdf, ONE_PIXEL_PNG } from "./make-pdf.ts";
 
 const PUBLIC = async (): Promise<LookupAddress[]> => [{ address: "93.184.216.34", family: 4 }];
 
@@ -97,12 +98,30 @@ describe("fetchPage", () => {
 		);
 	});
 
-	it("names PDF and unsupported content types instead of returning gibberish", async () => {
+	it("extracts a PDF's text, page by page, with a heading and its page count", async () => {
 		await withFetch(
-			() => new Response("%PDF-1.7", { status: 200, headers: { "content-type": "application/pdf" } }),
+			() =>
+				new Response(makePdf("Hello PDF from Pi Roam") as unknown as BodyInit, {
+					status: 200,
+					headers: { "content-type": "application/pdf" },
+				}),
 			async () => {
 				const pdf = await fetchPage("https://pi.dev/doc.pdf", { lookup: PUBLIC });
-				assert.match(pdf.error ?? "", /PDF reading is not supported yet/);
+				assert.equal(pdf.error, undefined);
+				assert.equal(pdf.title, "doc.pdf");
+				assert.match(pdf.content, /^# doc\.pdf/);
+				assert.match(pdf.content, /Pages: 1/);
+				assert.match(pdf.content, /Hello PDF from Pi Roam/);
+			},
+		);
+	});
+
+	it("reports a PDF that cannot be read, and refuses unsupported content types", async () => {
+		await withFetch(
+			() => new Response("%PDF-1.7 not really", { status: 200, headers: { "content-type": "application/pdf" } }),
+			async () => {
+				const pdf = await fetchPage("https://pi.dev/broken.pdf", { lookup: PUBLIC });
+				assert.match(pdf.error ?? "", /PDF extraction failed/);
 			},
 		);
 		await withFetch(
@@ -110,6 +129,29 @@ describe("fetchPage", () => {
 			async () => {
 				const zip = await fetchPage("https://pi.dev/archive.zip", { lookup: PUBLIC });
 				assert.equal(zip.error, "Unsupported content type: application/zip");
+			},
+		);
+	});
+
+	it("returns an image's bytes as an image block with its size, and refuses images in raw mode", async () => {
+		assert.deepEqual(imageDimensions(ONE_PIXEL_PNG, "image/png"), { width: 1, height: 1 });
+		await withFetch(
+			() => new Response(ONE_PIXEL_PNG, { status: 200, headers: { "content-type": "image/png" } }),
+			async () => {
+				const page = await fetchPage("https://pi.dev/pixel.png", { lookup: PUBLIC });
+				assert.equal(page.error, undefined);
+				assert.equal(page.image?.mimeType, "image/png");
+				assert.equal(page.image?.data, ONE_PIXEL_PNG.toString("base64"));
+				assert.equal(page.image?.width, 1);
+				assert.equal(page.image?.height, 1);
+				assert.match(page.content, /^Image \(image\/png 1×1, 1 KB\)/);
+			},
+		);
+		await withFetch(
+			() => new Response(ONE_PIXEL_PNG, { status: 200, headers: { "content-type": "image/png" } }),
+			async () => {
+				const page = await fetchPage("https://pi.dev/pixel.png", { mode: "raw", lookup: PUBLIC });
+				assert.match(page.error ?? "", /Unsupported content type in raw mode: image\/png/);
 			},
 		);
 	});
