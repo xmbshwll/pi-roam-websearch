@@ -1,6 +1,6 @@
 {
 	"name": "@xmbshwll/pi-roam-websearch",
-	"version": "0.3.1",
+	"version": "0.3.2",
 	"description": "Lets Pi Roam's agents search the web across many providers, read pages (Markdown, PDF, images, GitHub, YouTube), and gather cited evidence for claims.",
 	"keywords": [
 		"pi-roam-plugin",
