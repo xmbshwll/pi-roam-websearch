@@ -1,0 +1,59 @@
+{
+	"name": "@xmbshwll/pi-roam-web-search",
+	"version": "0.1.0",
+	"description": "Lets Pi Roam's agents search the web and read pages: web search across providers, and readable page content fetched from any URL.",
+	"keywords": [
+		"pi-roam-plugin",
+		"pi-roam",
+		"pi",
+		"web-search",
+		"web-fetch"
+	],
+	"author": "xmbshwll",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/xmbshwll/pi-roam-web-search.git"
+	},
+	"homepage": "https://github.com/xmbshwll/pi-roam-web-search#readme",
+	"bugs": {
+		"url": "https://github.com/xmbshwll/pi-roam-web-search/issues"
+	},
+	"type": "module",
+	"files": [
+		"*.ts",
+		"*.tsx",
+		"plugin.json",
+		"CHANGELOG.md",
+		"LICENSE",
+		"THIRD-PARTY-NOTICES"
+	],
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"dependencies": {
+		"@mozilla/readability": "0.6.0",
+		"linkedom": "0.18.15",
+		"turndown": "7.2.5"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"@biomejs/biome": "2.3.5",
+		"@testing-library/dom": "10.4.2",
+		"@types/node": "22.19.19",
+		"@types/turndown": "5.0.6",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"format": "biome check --write .",
+		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+		"test:page": "node --disable-warning=ExperimentalWarning scripts/test-page.ts"
+	}
+}

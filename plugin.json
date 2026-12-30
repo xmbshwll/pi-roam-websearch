@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "xmbshwll.web-search",
+	"version": "0.1.0",
+	"title": "Web Search",
+	"description": "Lets Pi Roam's agents search the web and read pages: web search across providers, and readable page content fetched from any URL.",
+	"icon": "search",
+	"requires": ["pi.harness", "pi.secrets"]
+}

@@ -1,0 +1,17 @@
+# Third-party notices
+
+This plugin adapts ideas, protocols and parts of the code of **pi-web-access** by Nico Bailon
+(https://github.com/nicobailon/pi-web-access), used under the MIT License, Copyright (c) Nico Bailon. The provider
+request shapes, the Exa free MCP protocol and text parsing, the DuckDuckGo HTML parsing, the SSRF guard's checks and
+the search/fallback layout follow that project; the code here was rewritten for Pi Roam's plugin API (static imports,
+secrets in Pi's vault, the tools kind of a Pi Roam plugin). It is not the pi-web-access extension and is not affiliated
+with its author.
+
+Runtime dependencies bundled into the plugin's facets keep their own licenses:
+
+- `@mozilla/readability` — Apache-2.0
+- `linkedom` — ISC
+- `turndown` — MIT
+- and their transitive dependencies (`@mixmark-io/domino`, `css-select`, `css-what`, `cssomnom`, `domelementtype`,
+  `domhandler`, `dom-serializer`, `domutils`, `entities`, `html-escaper`, `htmlparser2`, `nth-check`, `uhyphen`,
+  `boolbase`), each under its own license as published on npm.
