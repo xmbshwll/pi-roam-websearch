@@ -6,10 +6,13 @@
 import { mcpCallTool, mcpResultText } from "./mcp-http.ts";
 import { netConfig, netFetch } from "./net.ts";
 import {
+	clip,
 	domainFilters,
 	errorMessage,
 	fetchJson,
+	httpUrl,
 	isRecord,
+	mapResultEntries,
 	matchesDomainFilters,
 	type RecencyFilter,
 	type SearchOptions,
@@ -19,35 +22,6 @@ import {
 	withTimeout,
 } from "./provider-kit.ts";
 import { fetchRemoteUrl } from "./ssrf.ts";
-
-function clip(value: unknown, max = 600): string {
-	return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-}
-
-function httpUrl(value: unknown): string {
-	return typeof value === "string" && /^https?:\/\//i.test(value.trim()) ? value.trim() : "";
-}
-
-/** Maps raw entries to results, filtering domains and slicing to `numResults`. */
-function mapResults(
-	entries: readonly unknown[],
-	options: SearchOptions,
-	pick: (entry: Record<string, unknown>) => { title?: unknown; url?: unknown; snippet?: unknown },
-): SearchResult[] {
-	const filters = domainFilters(options.domainFilter);
-	const out: SearchResult[] = [];
-	const seen = new Set<string>();
-	for (const raw of entries) {
-		if (!isRecord(raw)) continue;
-		const item = pick(raw);
-		const url = httpUrl(item.url);
-		if (url === "" || seen.has(url) || !matchesDomainFilters(url, filters)) continue;
-		seen.add(url);
-		out.push({ title: clip(item.title, 300) || url, url, snippet: clip(item.snippet, 800) });
-		if (out.length >= options.numResults) break;
-	}
-	return out;
-}
 
 // --- Parallel MCP (keyless or Parallel key) --------------------------------------------------------------------------
 
@@ -153,7 +127,7 @@ export async function searchParallelMcp(
 	} else if (isRecord(payload) && Array.isArray(payload.results)) {
 		entries = payload.results;
 	}
-	const results = mapResults(entries, options, (entry) => ({
+	const results = mapResultEntries(entries, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: Array.isArray(entry.excerpts) ? entry.excerpts.filter((x) => typeof x === "string").join(" ") : "",
@@ -201,7 +175,7 @@ export async function searchDegoog(
 		throw new Error(`degoog returned invalid JSON: ${errorMessage(err)}`);
 	}
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("degoog returned an unexpected response");
-	const results = mapResults(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.snippet ?? entry.content,
@@ -241,7 +215,7 @@ export async function searchNineRouter(
 		{ label: "9router", signal: options.signal, ...(apiKey === undefined ? {} : { secret: apiKey }) },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("9router returned an unexpected response");
-	const results = mapResults(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.snippet,
@@ -270,11 +244,12 @@ export async function searchCloudflare(
 		throw new Error("Cloudflare Web Search needs the account ID: set it in Settings → Web Search");
 	const filters = domainFilters(options.domainFilter);
 	const hasFilters = filters.allowed.length > 0 || filters.blocked.length > 0;
+	const gateway = gatewayId.trim() || "default";
 	const body = {
 		query: withSiteTerms(query, filters),
 		provider: "ceramic",
 		limit: hasFilters ? 10 : Math.min(10, options.numResults),
-		options: { gateway: { id: gatewayId.trim() === "" ? "default" : gatewayId.trim() } },
+		options: { gateway: { id: gateway } },
 	};
 	const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId.trim())}/ai/websearch/`;
 	const { data } = await fetchJson(
@@ -289,7 +264,7 @@ export async function searchCloudflare(
 	const envelope = isRecord(data) && isRecord(data.result) && !Array.isArray(data.items) ? data.result : data;
 	if (!isRecord(envelope) || !Array.isArray(envelope.items))
 		throw new Error("Cloudflare Web Search returned an unexpected response");
-	const results = mapResults(envelope.items, options, (entry) => ({
+	const results = mapResultEntries(envelope.items, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.description,
@@ -415,7 +390,7 @@ export async function searchZai(query: string, options: SearchOptions, apiKey: s
 						return false;
 					}
 				});
-	const results = mapResults(filtered, options, (entry) => ({
+	const results = mapResultEntries(filtered, options, (entry) => ({
 		title: entry.title,
 		url: entry.link,
 		snippet: entry.content,

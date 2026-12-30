@@ -3,7 +3,7 @@
 // Z.AI and Baizhi web-search MCP servers without pulling in the MCP SDK.
 
 import { netFetch } from "./net.ts";
-import { errorMessage, withTimeout } from "./provider-kit.ts";
+import { isRecord, withTimeout } from "./provider-kit.ts";
 
 /** What a `tools/call` answers: the MCP result payload. */
 export type McpToolResult = {
@@ -26,9 +26,8 @@ function readRpc(text: string, id: number): JsonRpcResponse | undefined {
 		try {
 			const parsed = JSON.parse(raw) as unknown;
 			if (Array.isArray(parsed)) {
-				for (const item of parsed)
-					if (typeof item === "object" && item !== null) candidates.push(item as JsonRpcResponse);
-			} else if (typeof parsed === "object" && parsed !== null) {
+				for (const item of parsed) if (isRecord(item)) candidates.push(item as JsonRpcResponse);
+			} else if (isRecord(parsed)) {
 				candidates.push(parsed as JsonRpcResponse);
 			}
 		} catch {
@@ -106,7 +105,7 @@ export async function mcpCallTool(
 				params: {
 					protocolVersion: "2025-03-26",
 					capabilities: {},
-					clientInfo: { name: options.client, version: "0.2.0" },
+					clientInfo: { name: options.client, version: "0.3.0" },
 				},
 			},
 			initId,
@@ -160,6 +159,3 @@ export function mcpResultText(result: McpToolResult): string {
 	if (result.structuredContent !== undefined) return JSON.stringify(result.structuredContent);
 	return "";
 }
-
-/** Keeps `errorMessage` imported for callers formatting MCP errors consistently. */
-export { errorMessage };

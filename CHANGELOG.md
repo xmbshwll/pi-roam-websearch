@@ -1,3 +1,14 @@
+## [0.3.0]
+
+### Added
+
+- **Automatic review for `auto-summary`**: Settings → **Review auto-summary results** (`reviewSummaries`, on by default) makes `workflow: "auto-summary"` open the **Web Search review** pane inside a session just like `summary-review`; turning it off returns the summary immediately. The settings value schema is v7 and migrates older values, defaulting `reviewSummaries` to on.
+- **Persisted review history**: the curator store keeps the last 20 finished reviews per session in a persisted Chord document (`CuratorHistoryDoc` / `CuratorHistoryStore`), surviving reloads and server restarts; the pane lists them under **Past reviews** with status, query count and summary.
+- **Reviewing `source_check` claims in the pane**: `source_check` accepts `workflow: "summary-review"`; the claim opens in the pane, the person edits the rationale and keeps or drops sources, and approving rewrites the artifact's claim rationale, sources, passages (ranks renumbered) and summary, returning `review`/`reviewEdited`.
+### Changed
+
+- **Simplification pass across 0.2.0 modules**: shared provider helpers (`clip`, `httpUrl`, `mapResultEntries`, `recencyPhrase`, `responsesWebSearchTool`, `hasGeminiAccess`), shared evidence-source collection for server and MCP source checks, curator/server/UI helpers, and cleaner error/page paths; the standalone MCP server imports the summary module statically so it bundles cleanly. Custom provider names now reserve every built-in provider id, and source checks cap collected evidence at 20 sources.
+
 ## [0.2.0]
 
 ### Added

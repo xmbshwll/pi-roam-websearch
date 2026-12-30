@@ -97,6 +97,10 @@ export const messages = webSearchPlugin.messages({
 		keySavedPlaceholder: "Type a new key to replace the saved one",
 		removeKey: (provider: string) => `Remove ${provider} key`,
 		remove: "Remove",
+		// Automatic review for auto-summary.
+		reviewSummariesLabel: "Review auto-summary results",
+		reviewSummariesNote:
+			"When on, auto-summary opens the Web Search review pane like summary-review; turn off for an immediate summary.",
 		// The curator review pane (a session's side entry).
 		curatorTitle: "Web Search review",
 		curatorHeader: "Review search",
@@ -118,6 +122,10 @@ export const messages = webSearchPlugin.messages({
 		curatorSearching: "Searching…",
 		curatorNoResults: "No results.",
 		curatorAddedByPerson: "added by you",
+		curatorHistory: "Past reviews",
+		curatorHistorySubmitted: "Approved",
+		curatorHistoryCancelled: "Cancelled",
+		curatorHistoryExpired: "Expired",
 		curatorSelected: (selected: number, total: number) => `${selected} of ${total} sources kept`,
 		curatorQueryCount: (count: number) => (count === 1 ? "1 query" : `${count} queries`),
 	},

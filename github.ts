@@ -6,7 +6,7 @@
 
 import { execFileSync } from "node:child_process";
 import { netFetch } from "./net.ts";
-import { errorMessage, withTimeout } from "./provider-kit.ts";
+import { errorMessage, isRecord, withTimeout } from "./provider-kit.ts";
 
 /** What a GitHub fetch takes: an API token (optional) and an abort signal. */
 export type GitHubOptions = { token?: string; signal?: AbortSignal };
@@ -107,12 +107,18 @@ function explain(status: number, text: string, what: string, hasToken: boolean):
 function parseJson(text: string): Record<string, unknown> | undefined {
 	try {
 		const value = JSON.parse(text) as unknown;
-		return typeof value === "object" && value !== null && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: undefined;
+		return isRecord(value) ? value : undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+function failure(error: string): GitHubResult {
+	return { title: "", content: "", error };
+}
+
+function userLogin(value: unknown): string {
+	return isRecord(value) && typeof value.login === "string" ? value.login : "unknown";
 }
 
 type TreeEntry = { path?: unknown; type?: unknown };
@@ -143,11 +149,7 @@ async function readRepo(
 	const { owner, repo } = parsed;
 	const answer = await githubApi(`/repos/${owner}/${repo}`, { token, ...(signal === undefined ? {} : { signal }) });
 	if (answer.status !== 200)
-		return {
-			title: "",
-			content: "",
-			error: explain(answer.status, answer.text, `${owner}/${repo}`, token !== undefined),
-		};
+		return failure(explain(answer.status, answer.text, `${owner}/${repo}`, token !== undefined));
 	const meta = parseJson(answer.text) ?? {};
 	const branch = typeof meta.default_branch === "string" ? meta.default_branch : "main";
 	const readme = await githubApi(`/repos/${owner}/${repo}/readme`, {
@@ -176,7 +178,8 @@ async function readRepo(
 	if (meta.archived === true) facts.push("archived");
 	if (typeof meta.updated_at === "string") facts.push(`updated ${meta.updated_at.slice(0, 10)}`);
 	lines.push(facts.join(" · "), "");
-	if (licenseOf(meta.license) !== "") lines.push(`License: ${licenseOf(meta.license)}`, "");
+	const license = licenseOf(meta.license);
+	if (license !== "") lines.push(`License: ${license}`, "");
 	if (readmeText !== "") {
 		const readmeCut =
 			readmeText.length > MAX_README_CHARS
@@ -198,9 +201,8 @@ async function readRepo(
 }
 
 function licenseOf(license: unknown): string {
-	if (typeof license !== "object" || license === null) return "";
-	const record = license as Record<string, unknown>;
-	return typeof record.spdx_id === "string" ? record.spdx_id : typeof record.name === "string" ? record.name : "";
+	if (!isRecord(license)) return "";
+	return typeof license.spdx_id === "string" ? license.spdx_id : typeof license.name === "string" ? license.name : "";
 }
 
 async function readBlob(
@@ -217,11 +219,7 @@ async function readBlob(
 		...(signal === undefined ? {} : { signal }),
 	});
 	if (answer.status !== 200)
-		return {
-			title: "",
-			content: "",
-			error: explain(answer.status, answer.text, `${owner}/${repo}/${path}`, token !== undefined),
-		};
+		return failure(explain(answer.status, answer.text, `${owner}/${repo}/${path}`, token !== undefined));
 	return { title: `${path} (${owner}/${repo}@${ref})`, content: answer.text };
 }
 
@@ -233,13 +231,11 @@ async function readTree(
 	const { owner, repo, ref, path } = parsed;
 	const prefix = path === "" ? "" : `${path.replace(/\/+$/, "")}/`;
 	const tree = await repoTree(owner, repo, ref, token, signal);
-	const under = tree.entries.filter(
-		(entry) =>
-			typeof entry.path === "string" &&
-			entry.path.startsWith(prefix) &&
-			entry.path.slice(prefix.length).includes("/") === false,
-	);
-	const lines = [`# ${owner}/${repo}/${prefix}${path === "" ? "" : ""} (${ref})`, ""];
+	const under = tree.entries.filter((entry) => {
+		if (typeof entry.path !== "string" || !entry.path.startsWith(prefix)) return false;
+		return !entry.path.slice(prefix.length).includes("/");
+	});
+	const lines = [`# ${owner}/${repo}/${prefix} (${ref})`, ""];
 	if (under.length === 0) lines.push("(No entries were listed at this path.)");
 	for (const entry of under.slice(0, MAX_TREE_ENTRIES)) {
 		lines.push(`- ${entry.path}${entry.type === "tree" ? "/" : ""}`);
@@ -263,21 +259,12 @@ async function readIssue(
 		...(signal === undefined ? {} : { signal }),
 	});
 	if (answer.status !== 200)
-		return {
-			title: "",
-			content: "",
-			error: explain(answer.status, answer.text, `${owner}/${repo}#${number}`, token !== undefined),
-		};
+		return failure(explain(answer.status, answer.text, `${owner}/${repo}#${number}`, token !== undefined));
 	const issue = parseJson(answer.text) ?? {};
 	const isPull = pull || issue.pull_request !== undefined;
 	const title = typeof issue.title === "string" ? issue.title : `#${number}`;
 	const state = typeof issue.state === "string" ? issue.state : "unknown";
-	const user =
-		typeof issue.user === "object" &&
-		issue.user !== null &&
-		typeof (issue.user as Record<string, unknown>).login === "string"
-			? String((issue.user as Record<string, unknown>).login)
-			: "unknown";
+	const user = userLogin(issue.user);
 	const lines = [
 		`# ${owner}/${repo}${isPull ? " pull request" : " issue"} #${number}: ${title}`,
 		"",
@@ -285,11 +272,7 @@ async function readIssue(
 	];
 	if (Array.isArray(issue.labels) && issue.labels.length > 0) {
 		const labels = issue.labels
-			.map((label) =>
-				typeof label === "object" && label !== null && typeof (label as Record<string, unknown>).name === "string"
-					? String((label as Record<string, unknown>).name)
-					: "",
-			)
+			.map((label) => (isRecord(label) && typeof label.name === "string" ? label.name : ""))
 			.filter(Boolean);
 		if (labels.length > 0) lines.push(`Labels: ${labels.join(", ")}`);
 	}
@@ -307,12 +290,7 @@ async function readIssue(
 				for (const comment of list) {
 					if (typeof comment !== "object" || comment === null) continue;
 					const record = comment as Record<string, unknown>;
-					const author =
-						typeof record.user === "object" &&
-						record.user !== null &&
-						typeof (record.user as Record<string, unknown>).login === "string"
-							? String((record.user as Record<string, unknown>).login)
-							: "unknown";
+					const author = userLogin(record.user);
 					lines.push(
 						"",
 						`### ${author} (${String(record.created_at ?? "?").slice(0, 10)})`,
@@ -346,6 +324,6 @@ export async function fetchGitHub(url: string, options: GitHubOptions = {}): Pro
 		}
 	} catch (err) {
 		if (options.signal?.aborted) throw err;
-		return { title: "", content: "", error: errorMessage(err) };
+		return failure(errorMessage(err));
 	}
 }

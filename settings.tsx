@@ -46,6 +46,14 @@ const TOOL_LABELS = {
 	source_check: "toolSourceCheck",
 } as const satisfies Record<WebSearchTool, string>;
 
+/** Each tool's note key, by its name (search has none). */
+const TOOL_NOTES = {
+	search: undefined,
+	fetch: "toolFetchLine",
+	content: "toolContentLine",
+	source_check: "toolSourceCheckLine",
+} as const satisfies Record<WebSearchTool, string | undefined>;
+
 /** Each key row's label, by provider. */
 const KEY_LABELS = {
 	exa: "keyExa",
@@ -163,15 +171,7 @@ function MakeForm({ blocked, onState, prefill, start }: Props & { readonly start
 					<CheckRow
 						checked={!fields.disabled.includes(tool)}
 						data={{ "data-web-search-switch": tool }}
-						description={
-							tool === "fetch"
-								? t("toolFetchLine")
-								: tool === "content"
-									? t("toolContentLine")
-									: tool === "source_check"
-										? t("toolSourceCheckLine")
-										: undefined
-						}
+						description={TOOL_NOTES[tool] === undefined ? undefined : t(TOOL_NOTES[tool])}
 						key={tool}
 						label={t(TOOL_LABELS[tool])}
 						onChange={
@@ -208,6 +208,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 	const customSearchProviders = useWatch(held.can.read?.customSearchProviders);
 	const providerBaseUrls = useWatch(held.can.read?.providerBaseUrls);
 	const browserCookies = useWatch(held.can.read?.browserCookies);
+	const reviewSummaries = useWatch(held.can.read?.reviewSummaries);
 	const keyed = useWatch(held.can.read?.keyed);
 	const edit = readOnly ? undefined : held.can.edit;
 	if (
@@ -223,6 +224,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 		customSearchProviders === undefined ||
 		providerBaseUrls === undefined ||
 		browserCookies === undefined ||
+		reviewSummaries === undefined ||
 		keyed === undefined
 	)
 		return null;
@@ -316,6 +318,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 					value={searxngUrl}
 				/>
 				<LimitSetting edit={edit} held={held} value={maxInlineChars} />
+				<ReviewSummariesRow edit={edit} held={held} value={reviewSummaries} />
 				{advancedSettings.map((setting) => (
 					<TextSettingRow key={setting.field} edit={edit} held={held} {...setting} />
 				))}
@@ -334,6 +337,15 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 				))}
 			</RowList>
 		</Stack>
+	);
+}
+
+/** A row's action error inside the settings list, when there is one. */
+function RowError({ text }: { readonly text?: string }) {
+	return text === undefined ? null : (
+		<li>
+			<ErrorLine text={text} />
+		</li>
 	);
 }
 
@@ -403,15 +415,7 @@ function SwitchRows({
 				<SwitchRow
 					checked={!disabled.includes(tool)}
 					data={{ "data-web-search-switch": tool }}
-					description={
-						tool === "fetch"
-							? t("toolFetchLine")
-							: tool === "content"
-								? t("toolContentLine")
-								: tool === "source_check"
-									? t("toolSourceCheckLine")
-									: undefined
-					}
+					description={TOOL_NOTES[tool] === undefined ? undefined : t(TOOL_NOTES[tool])}
 					disabled={action.pending}
 					key={tool}
 					label={t(TOOL_LABELS[tool])}
@@ -419,11 +423,7 @@ function SwitchRows({
 				/>
 			))}
 			<ManageRow off={disabled} onSwitch={onSwitch === undefined ? undefined : (on) => onSwitch(MANAGE, on)} />
-			{action.error === undefined ? null : (
-				<li>
-					<ErrorLine text={action.error} />
-				</li>
-			)}
+			<RowError text={action.error} />
 		</RowList>
 	);
 }
@@ -455,11 +455,38 @@ function ProviderRow({
 							}
 				}
 			/>
-			{action.error === undefined ? null : (
-				<li>
-					<ErrorLine text={action.error} />
-				</li>
-			)}
+			<RowError text={action.error} />
+		</>
+	);
+}
+
+/** Whether auto-summary opens the review pane: a switch saved at once. */
+function ReviewSummariesRow({
+	value,
+	edit,
+	held,
+}: {
+	readonly value: boolean;
+	readonly edit?: Edit;
+	readonly held: Held;
+}) {
+	const action = useAction(held);
+	const { t } = useMessages(messages);
+	return (
+		<>
+			<SwitchRow
+				checked={value}
+				data={{ "data-web-search-review-summaries": "" }}
+				description={t("reviewSummariesNote")}
+				disabled={action.pending || edit === undefined}
+				label={t("reviewSummariesLabel")}
+				onChange={
+					edit === undefined
+						? undefined
+						: (on) => void action.run((ctx) => edit.configure({ reviewSummaries: on }, ctx))
+				}
+			/>
+			<RowError text={action.error} />
 		</>
 	);
 }
@@ -500,7 +527,10 @@ function TextSettingRow({
 	const shown = draft ?? value;
 	const save = async () => {
 		if (edit === undefined || draft === undefined) return;
-		if (draft.trim() === value) return setDraft(undefined);
+		if (draft.trim() === value) {
+			setDraft(undefined);
+			return;
+		}
 		const sent = draft;
 		const result = await action.overlap((ctx) => edit.configure({ [field]: sent }, ctx));
 		if (result.kind === "done") setDraft((now) => (now === sent ? undefined : now));
@@ -516,11 +546,7 @@ function TextSettingRow({
 				onChange={edit === undefined ? () => undefined : setDraft}
 				onSubmit={edit === undefined ? undefined : () => void save()}
 			/>
-			{action.error === undefined ? null : (
-				<li>
-					<ErrorLine text={action.error} />
-				</li>
-			)}
+			<RowError text={action.error} />
 		</>
 	);
 }
@@ -544,11 +570,7 @@ function LimitSetting({ value, edit, held }: { readonly value: number; readonly 
 				presets={CHAR_LIMITS}
 				value={value}
 			/>
-			{action.error === undefined ? null : (
-				<li>
-					<ErrorLine text={action.error} />
-				</li>
-			)}
+			<RowError text={action.error} />
 		</>
 	);
 }
@@ -588,11 +610,7 @@ function KeyRows({
 				onChange={edit === undefined ? () => undefined : setDraft}
 				onSubmit={edit === undefined ? undefined : () => void store()}
 			/>
-			{save.error === undefined ? null : (
-				<li>
-					<ErrorLine text={save.error} />
-				</li>
-			)}
+			<RowError text={save.error} />
 			{saved && edit !== undefined ? (
 				<ActionRow
 					danger
@@ -601,11 +619,7 @@ function KeyRows({
 					onChoose={() => void remove.run((ctx) => edit.removeKey({ provider }, ctx))}
 				/>
 			) : null}
-			{remove.error === undefined ? null : (
-				<li>
-					<ErrorLine text={remove.error} />
-				</li>
-			)}
+			<RowError text={remove.error} />
 		</>
 	);
 }

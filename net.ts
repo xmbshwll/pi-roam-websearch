@@ -110,7 +110,7 @@ function headersOf(init?: RequestInit): Headers {
  * the whole response (fine for the pages, JSON and provider answers this plugin reads) and honours `redirect: "manual"`.
  */
 export async function netFetch(input: string | URL, init?: RequestInit): Promise<Response> {
-	const raw = typeof input === "string" ? input : (input as URL).href;
+	const raw = typeof input === "string" ? input : input.href;
 	const url = rewriteUrl(raw);
 	if (state.proxy === "") return fetch(url, init);
 	return curlFetch(url, init, state.proxy);

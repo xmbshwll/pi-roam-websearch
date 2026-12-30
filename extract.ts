@@ -18,7 +18,13 @@ import {
 	probeDuration,
 	youTubeStreamInfo,
 } from "./frames.ts";
-import { DEFAULT_GEMINI_MODEL, geminiAnswerText, geminiGenerate, uploadGeminiFile } from "./gemini-api.ts";
+import {
+	DEFAULT_GEMINI_MODEL,
+	geminiAnswerText,
+	geminiGenerate,
+	hasGeminiAccess,
+	uploadGeminiFile,
+} from "./gemini-api.ts";
 import { fetchGitHub } from "./github.ts";
 import { pdfToText } from "./pdf.ts";
 import { BROWSER_USER_AGENT, errorMessage, withTimeout } from "./provider-kit.ts";
@@ -254,6 +260,39 @@ export function readableFromHtml(html: string, url: string): { title: string; co
 	return { title, content };
 }
 
+function errorPage(
+	url: string,
+	error: string,
+	fields: { title?: string; mimeType?: string; status?: number } = {},
+): FetchedPage {
+	return {
+		url,
+		title: fields.title ?? "",
+		content: "",
+		...(fields.mimeType === undefined ? {} : { mimeType: fields.mimeType }),
+		...(fields.status === undefined ? {} : { status: fields.status }),
+		error,
+	};
+}
+
+function imagePage(url: string, title: string, mimeType: string, buffer: Uint8Array, status?: number): FetchedPage {
+	const dimensions = imageDimensions(buffer, mimeType);
+	const sizeKb = Math.max(1, Math.round(buffer.byteLength / 1024));
+	const shape = dimensions === undefined ? "" : ` ${dimensions.width}×${dimensions.height},`;
+	return {
+		url,
+		title,
+		content: `Image (${mimeType}${shape} ${sizeKb} KB). The image is attached to this answer; this text is its description.`,
+		mimeType,
+		...(status === undefined ? {} : { status }),
+		image: { data: Buffer.from(buffer).toString("base64"), mimeType, ...(dimensions ?? {}) },
+	};
+}
+
+function pdfMarkdown(title: string, source: string, pages: number, text: string): string {
+	return `# ${title}\n\nSource: ${source}\nPages: ${pages}\n\n${text}`;
+}
+
 /** A hosted reader's Markdown result (GitHub, YouTube) as a fetched page, or its error. */
 function hostedMarkdown(url: string, result: { title: string; content: string; error?: string }): FetchedPage {
 	if (result.error !== undefined) return { url, title: "", content: "", error: result.error };
@@ -343,41 +382,30 @@ async function localPage(
 	options: FetchOptions,
 ): Promise<FetchedPage> {
 	if (options.allowLocal !== true) {
-		return {
-			url: input,
-			title: "",
-			content: "",
-			error: "Local file paths are read only where the session's agents hold Work on This device; use an http(s) URL instead",
-		};
+		return errorPage(
+			input,
+			"Local file paths are read only where the session's agents hold Work on This device; use an http(s) URL instead",
+		);
 	}
 	const path = localFilePath(input);
-	if (path === null) return { url: input, title: "", content: "", error: "Invalid local file path" };
+	if (path === null) return errorPage(input, "Invalid local file path");
 	let info: Awaited<ReturnType<typeof stat>>;
 	try {
 		info = await stat(path);
 	} catch {
-		return { url: input, title: "", content: "", error: `Local file not found: ${path}` };
+		return errorPage(input, `Local file not found: ${path}`);
 	}
-	if (!info.isFile()) return { url: input, title: "", content: "", error: `Not a file: ${path}` };
+	if (!info.isFile()) return errorPage(input, `Not a file: ${path}`);
 	const ext = extname(path).toLowerCase();
 	const name = path.split("/").pop() ?? path;
-	const fail = (error: string): FetchedPage => ({ url: input, title: name, content: "", error });
+	const fail = (error: string): FetchedPage => errorPage(input, error, { title: name });
 
 	const imageMime = LOCAL_IMAGE_TYPES[ext];
 	if (imageMime !== undefined) {
 		if (mode === "raw") return fail(`Unsupported content type in raw mode: ${imageMime}`);
 		if (info.size > MAX_RESPONSE_BYTES) return fail("Response too large (over 5 MB)");
 		const buffer = new Uint8Array(await readFile(path));
-		const dimensions = imageDimensions(buffer, imageMime);
-		const sizeKb = Math.max(1, Math.round(buffer.byteLength / 1024));
-		const shape = dimensions === undefined ? "" : ` ${dimensions.width}×${dimensions.height},`;
-		return {
-			url: input,
-			title: name,
-			content: `Image (${imageMime}${shape} ${sizeKb} KB). The image is attached to this answer; this text is its description.`,
-			mimeType: imageMime,
-			image: { data: Buffer.from(buffer).toString("base64"), mimeType: imageMime, ...(dimensions ?? {}) },
-		};
+		return imagePage(input, name, imageMime, buffer);
 	}
 
 	if (ext === ".pdf") {
@@ -390,7 +418,7 @@ async function localPage(
 			return {
 				url: input,
 				title,
-				content: cut(`# ${title}\n\nSource: ${input}\nPages: ${pdf.pages}\n\n${pdf.text}`, MAX_PAGE_CHARS),
+				content: cut(pdfMarkdown(title, input, pdf.pages, pdf.text), MAX_PAGE_CHARS),
 				mimeType: "application/pdf",
 			};
 		} catch (err) {
@@ -418,7 +446,7 @@ async function localPage(
 				"Local video analysis needs `prompt` (and a Gemini API key in Settings or Google ADC credentials)",
 			);
 		}
-		if (options.geminiKey === undefined && options.geminiAdc !== true && options.geminiGateway !== true) {
+		if (!hasGeminiAccess(options)) {
 			return fail(
 				"Local video analysis needs a Gemini API key in Settings → Web Search (or Google ADC credentials)",
 			);
@@ -495,10 +523,10 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 		try {
 			target = new URL(url);
 		} catch {
-			return { url, title: "", content: "", error: `Invalid URL: ${url.slice(0, 200)}` };
+			return errorPage(url, `Invalid URL: ${url.slice(0, 200)}`);
 		}
 		if (target.protocol !== "http:" && target.protocol !== "https:") {
-			return { url, title: "", content: "", error: "Only HTTP and HTTPS URLs can be fetched" };
+			return errorPage(url, "Only HTTP and HTTPS URLs can be fetched");
 		}
 
 		// Hosted readers first: GitHub and YouTube URLs are answered from their APIs or captions, not their HTML.
@@ -511,11 +539,11 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 			const videoId = youTubeVideoId(url);
 			if (videoId !== null && (options.timestamp !== undefined || options.frames !== undefined)) {
 				const info = youTubeStreamInfo(videoId);
-				if ("error" in info) return { url, title: "", content: "", error: info.error };
+				if ("error" in info) return errorPage(url, info.error);
 				const plan = framePlan(options, info.duration);
-				if ("error" in plan) return { url, title: "", content: "", error: plan.error };
+				if ("error" in plan) return errorPage(url, plan.error);
 				const extracted = extractYouTubeFrames(videoId, plan.times, info);
-				if ("error" in extracted) return { url, title: "", content: "", error: extracted.error };
+				if ("error" in extracted) return errorPage(url, extracted.error);
 				return framePage(url, extracted.frames, "YouTube video frames");
 			}
 			if (videoId !== null) {
@@ -542,19 +570,15 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 		const finalUrl = response.url || url;
 		if (!response.ok) {
 			await response.body?.cancel().catch(() => undefined);
-			return {
-				url,
-				title: "",
-				content: "",
+			return errorPage(url, `HTTP ${response.status}${response.statusText ? `: ${response.statusText}` : ""}`, {
 				mimeType,
 				status: response.status,
-				error: `HTTP ${response.status}${response.statusText ? `: ${response.statusText}` : ""}`,
-			};
+			});
 		}
 
 		const refuse = async (error: string): Promise<FetchedPage> => {
 			await response.body?.cancel().catch(() => undefined);
-			return { url, title: "", content: "", mimeType, status: response.status, error };
+			return errorPage(url, error, { mimeType, status: response.status });
 		};
 		const isPdf =
 			mimeType === "application/pdf" ||
@@ -565,53 +589,25 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 			try {
 				const pdf = await pdfToText(buffer);
 				if (pdf.text.trim() === "") {
-					return {
-						url,
-						title: "",
-						content: "",
-						mimeType,
-						status: response.status,
-						error: "PDF has no extractable text",
-					};
+					return errorPage(url, "PDF has no extractable text", { mimeType, status: response.status });
 				}
 				const title = pdf.title ?? titleFromUrl(finalUrl);
 				return {
 					url,
 					title,
-					content: cut(`# ${title}\n\nSource: ${url}\nPages: ${pdf.pages}\n\n${pdf.text}`, MAX_PAGE_CHARS),
+					content: cut(pdfMarkdown(title, url, pdf.pages, pdf.text), MAX_PAGE_CHARS),
 					mimeType,
 					status: response.status,
 				};
 			} catch (err) {
-				return {
-					url,
-					title: "",
-					content: "",
-					mimeType,
-					status: response.status,
-					error: `PDF extraction failed: ${errorMessage(err)}`,
-				};
+				return errorPage(url, `PDF extraction failed: ${errorMessage(err)}`, { mimeType, status: response.status });
 			}
 		}
 
 		if (IMAGE_TYPES.has(mimeType)) {
 			if (mode === "raw") return refuse(`Unsupported content type in raw mode: ${mimeType}`);
 			const buffer = await readLimited(response, MAX_RESPONSE_BYTES);
-			const dimensions = imageDimensions(buffer, mimeType);
-			const sizeKb = Math.max(1, Math.round(buffer.byteLength / 1024));
-			const shape = dimensions === undefined ? "" : ` ${dimensions.width}×${dimensions.height},`;
-			return {
-				url,
-				title: titleFromUrl(finalUrl),
-				content: `Image (${mimeType}${shape} ${sizeKb} KB). The image is attached to this answer; this text is its description.`,
-				mimeType,
-				status: response.status,
-				image: {
-					data: Buffer.from(buffer).toString("base64"),
-					mimeType,
-					...(dimensions ?? {}),
-				},
-			};
+			return imagePage(url, titleFromUrl(finalUrl), mimeType, buffer, response.status);
 		}
 
 		const textual = isTextual(mimeType) || mimeType === "";
@@ -620,14 +616,10 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 		const buffer = await readLimited(response, MAX_RESPONSE_BYTES);
 		// A NUL byte means binary, whatever the header claimed.
 		if (buffer.includes(0)) {
-			return {
-				url,
-				title: "",
-				content: "",
+			return errorPage(url, `Unsupported binary content (${mimeType || "unknown type"})`, {
 				mimeType,
 				status: response.status,
-				error: `Unsupported binary content (${mimeType || "unknown type"})`,
-			};
+			});
 		}
 		const text = decode(buffer, charsetOf(contentType)).replace(/^\uFEFF/, "");
 		const isHtml = mimeType === "text/html" || mimeType === "application/xhtml+xml";
@@ -650,7 +642,7 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 		};
 	} catch (err) {
 		if (options.signal?.aborted) throw options.signal.reason instanceof Error ? options.signal.reason : err;
-		return { url, title: "", content: "", error: errorMessage(err) };
+		return errorPage(url, errorMessage(err));
 	}
 }
 

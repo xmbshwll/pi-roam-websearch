@@ -2,8 +2,9 @@
 // results, from Gemini (API key or Google ADC) or OpenAI (API key) when one is configured, else a deterministic
 // summary built from the snippets. `summary-review` sends the draft to the Web Search review pane (`curator.ts`).
 
-import { DEFAULT_GEMINI_MODEL, geminiAnswerText, geminiGenerate } from "./gemini-api.ts";
-import { fetchJson, isRecord, type SearchResult } from "./provider-kit.ts";
+import { DEFAULT_GEMINI_MODEL, geminiAnswerText, geminiGenerate, hasGeminiAccess } from "./gemini-api.ts";
+import { errorMessage, fetchJson, isRecord, type SearchResult } from "./provider-kit.ts";
+import { DEFAULT_OPENAI_SEARCH_MODEL } from "./provider-openai.ts";
 
 /** One query's answer as the summary takes it. */
 export type SummaryQuery = {
@@ -30,7 +31,25 @@ export type SummaryOptions = {
 };
 
 function failureNote(label: string, error: unknown): string {
-	return `${label} summary failed: ${error instanceof Error ? error.message : String(error)}`;
+	return `${label} summary failed: ${errorMessage(error)}`;
+}
+
+/** Runs one model summary call, recording why it did not answer when it fails or comes back empty. */
+async function modelSummary(
+	label: string,
+	call: () => Promise<string>,
+	notes: string[],
+	signal: AbortSignal | undefined,
+): Promise<string | undefined> {
+	try {
+		const text = await call();
+		if (text !== "") return text;
+		notes.push(`${label} returned an empty summary`);
+	} catch (err) {
+		if (signal?.aborted) throw err;
+		notes.push(failureNote(label, err));
+	}
+	return undefined;
 }
 
 /** The deterministic summary: numbered results with short snippets per query, bounded. */
@@ -101,47 +120,49 @@ export async function summarizeSearch(
 ): Promise<SummaryResult> {
 	const prompt = summaryPrompt(queries);
 	const notes: string[] = [];
-	if (options.geminiKey !== undefined || options.geminiAdc === true || options.geminiGateway === true) {
-		try {
-			const data = await geminiGenerate({
-				...(options.geminiKey === undefined ? {} : { apiKey: options.geminiKey }),
-				model: options.model ?? DEFAULT_GEMINI_MODEL,
-				body: { contents: [{ role: "user", parts: [{ text: prompt }] }] },
-				...(options.signal === undefined ? {} : { signal: options.signal }),
-				label: "Gemini API",
-				timeoutMs: 45_000,
-			});
-			const text = geminiAnswerText(data);
-			if (text !== "") return { summary: text, summaryBy: "gemini" };
-			notes.push("Gemini returned an empty summary");
-		} catch (err) {
-			if (options.signal?.aborted) throw err;
-			notes.push(failureNote("Gemini", err));
-		}
+	if (hasGeminiAccess(options)) {
+		const text = await modelSummary(
+			"Gemini",
+			async () =>
+				geminiAnswerText(
+					await geminiGenerate({
+						...(options.geminiKey === undefined ? {} : { apiKey: options.geminiKey }),
+						model: options.model ?? DEFAULT_GEMINI_MODEL,
+						body: { contents: [{ role: "user", parts: [{ text: prompt }] }] },
+						...(options.signal === undefined ? {} : { signal: options.signal }),
+						label: "Gemini API",
+						timeoutMs: 45_000,
+					}),
+				),
+			notes,
+			options.signal,
+		);
+		if (text !== undefined) return { summary: text, summaryBy: "gemini" };
 	}
 	if (options.openaiKey !== undefined) {
-		try {
-			const { data } = await fetchJson(
-				"https://api.openai.com/v1/responses",
-				{
-					method: "POST",
-					headers: { Authorization: `Bearer ${options.openaiKey}`, "Content-Type": "application/json" },
-					body: JSON.stringify({ model: "gpt-6-luna", input: prompt }),
-				},
-				{
-					label: "OpenAI summary",
-					timeoutMs: 45_000,
-					...(options.signal === undefined ? {} : { signal: options.signal }),
-					secret: options.openaiKey,
-				},
-			);
-			const text = isRecord(data) ? openaiResponseText(data) : "";
-			if (text !== "") return { summary: text, summaryBy: "openai" };
-			notes.push("OpenAI returned an empty summary");
-		} catch (err) {
-			if (options.signal?.aborted) throw err;
-			notes.push(failureNote("OpenAI", err));
-		}
+		const text = await modelSummary(
+			"OpenAI",
+			async () => {
+				const { data } = await fetchJson(
+					"https://api.openai.com/v1/responses",
+					{
+						method: "POST",
+						headers: { Authorization: `Bearer ${options.openaiKey}`, "Content-Type": "application/json" },
+						body: JSON.stringify({ model: DEFAULT_OPENAI_SEARCH_MODEL, input: prompt }),
+					},
+					{
+						label: "OpenAI summary",
+						timeoutMs: 45_000,
+						...(options.signal === undefined ? {} : { signal: options.signal }),
+						secret: options.openaiKey,
+					},
+				);
+				return isRecord(data) ? openaiResponseText(data) : "";
+			},
+			notes,
+			options.signal,
+		);
+		if (text !== undefined) return { summary: text, summaryBy: "openai" };
 	}
 	const why =
 		notes.length > 0

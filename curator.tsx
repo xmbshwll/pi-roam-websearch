@@ -2,11 +2,18 @@
 // to edit the summary, keep or drop sources, add searches, regenerate the summary, then Approve or Cancel.
 
 import { Button, Checkbox, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
-import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
+import type { Context } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type SessionPartProps, type SidePartProps, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
-import { type CuratorDraft, type CuratorQuery, CuratorSession, type CuratorStatus } from "./contract.ts";
+import {
+	type CuratorDraft,
+	type CuratorFinishedStatus,
+	type CuratorHistoryEntry,
+	type CuratorQuery,
+	CuratorSession,
+	type CuratorStatus,
+} from "./contract.ts";
 import { CuratorPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { PROVIDER_CHOICES, PROVIDER_TITLES, type ProviderChoice, type ProviderId } from "./provider-meta.ts";
@@ -19,6 +26,12 @@ const STATUS_KEYS = {
 	expired: "curatorExpired",
 } as const satisfies Record<CuratorStatus, string>;
 
+const HISTORY_KEYS = {
+	submitted: "curatorHistorySubmitted",
+	cancelled: "curatorHistoryCancelled",
+	expired: "curatorHistoryExpired",
+} as const satisfies Record<CuratorFinishedStatus, string>;
+
 /** A provider's title as people read it, or its id for a custom provider; blank when omitted. */
 function providerLabel(provider: string | undefined): string {
 	if (provider === undefined || provider === "") return "";
@@ -26,14 +39,9 @@ function providerLabel(provider: string | undefined): string {
 	return provider;
 }
 
-/** Holds the session's curator review for a component. */
-function useCurator(session: SessionId) {
-	return useHeld(CuratorSession, { session }, ["draft"]);
-}
-
 /** The header button: shows while a review waits in this session and opens the review pane. */
 export function CuratorHeader({ session }: SessionPartProps) {
-	const hold = useCurator(session);
+	const hold = useHeld(CuratorSession, { session }, ["draft"]);
 	const side = useSessionSide();
 	const { t } = useMessages(messages);
 	if (side === undefined || hold.kind !== "ready") return null;
@@ -48,7 +56,7 @@ export function CuratorHeader({ session }: SessionPartProps) {
 
 /** The side pane: the session's curator draft, or an empty note when nothing waits. */
 export function CuratorPaneView({ session }: SidePartProps<undefined>) {
-	const hold = useCurator(session);
+	const hold = useHeld(CuratorSession, { session }, ["draft", "history"]);
 	const { t } = useMessages(messages);
 	switch (hold.kind) {
 		case "loading":
@@ -58,15 +66,16 @@ export function CuratorPaneView({ session }: SidePartProps<undefined>) {
 		case "failed":
 			return <ErrorLine text={hold.error} />;
 		case "ready": {
-			const draft = hold.held.data.draft;
+			const { draft, history } = hold.held.data;
 			if (draft === null) {
 				return (
 					<Stack data-web-search-curator="" gap="small">
 						<Text>{t("curatorEmpty")}</Text>
+						<CuratorHistoryList history={history} />
 					</Stack>
 				);
 			}
-			return <CuratorReady draft={draft} held={hold.held} />;
+			return <CuratorReady draft={draft} held={hold.held} history={history} />;
 		}
 	}
 }
@@ -75,9 +84,11 @@ export function CuratorPaneView({ session }: SidePartProps<undefined>) {
 function CuratorReady({
 	draft,
 	held,
+	history,
 }: {
 	readonly draft: CuratorDraft;
 	readonly held: Held<typeof CuratorSession, ["draft"]>;
+	readonly history: readonly CuratorHistoryEntry[];
 }) {
 	const action = useAction(held);
 	const quick = useAction();
@@ -104,6 +115,7 @@ function CuratorReady({
 		<CuratorPanel
 			draft={draft}
 			error={error}
+			history={history}
 			pending={action.pending}
 			onAddSearch={addSearch}
 			onCancel={cancel}
@@ -119,6 +131,7 @@ function CuratorReady({
 /** What the presentational review pane takes (also used by its page test). */
 export type CuratorPanelProps = {
 	readonly draft: CuratorDraft;
+	readonly history?: readonly CuratorHistoryEntry[];
 	readonly pending?: boolean;
 	readonly error?: string | undefined;
 	readonly onAddSearch?: (query: string, provider: string | undefined) => void;
@@ -133,6 +146,7 @@ export type CuratorPanelProps = {
 /** The review pane drawn from a draft: queries and selectable sources, add a search, edit and approve the summary. */
 export function CuratorPanel({
 	draft,
+	history = [],
 	pending = false,
 	error,
 	onAddSearch,
@@ -151,6 +165,12 @@ export function CuratorPanel({
 		setSummary(draft.summary);
 	}, [draft.summary]);
 	const done = draft.status !== "review";
+	const addQuery = (): void => {
+		const trimmed = query.trim();
+		if (trimmed === "") return;
+		onAddSearch?.(trimmed, provider);
+		setQuery("");
+	};
 	return (
 		<Stack data-web-search-curator={draft.status} gap="small">
 			<Stack direction="row" gap="small">
@@ -193,12 +213,7 @@ export function CuratorPanel({
 						<Button
 							data-web-search-curator-add-button=""
 							disabled={pending || query.trim() === ""}
-							onClick={() => {
-								const trimmed = query.trim();
-								if (trimmed === "") return;
-								onAddSearch?.(trimmed, provider);
-								setQuery("");
-							}}
+							onClick={addQuery}
 						>
 							{t("curatorAdd")}
 						</Button>
@@ -242,7 +257,28 @@ export function CuratorPanel({
 					</Stack>
 				</>
 			)}
-			{error !== undefined && error !== "" ? <ErrorLine text={error} /> : null}
+			{error ? <ErrorLine text={error} /> : null}
+			<CuratorHistoryList history={history} />
+		</Stack>
+	);
+}
+
+/** Past reviews kept for this session, newest first. */
+function CuratorHistoryList({ history }: { readonly history: readonly CuratorHistoryEntry[] }) {
+	const { t } = useMessages(messages);
+	if (history.length === 0) return null;
+	return (
+		<Stack data-web-search-curator-history="" gap="xSmall">
+			<Text>{t("curatorHistory")}</Text>
+			{history.map((entry) => (
+				<Stack key={entry.id} data-web-search-curator-history-entry={entry.id} gap="xxSmall">
+					<Stack direction="row" gap="small">
+						<Text>{t(HISTORY_KEYS[entry.status])}</Text>
+						<Text>{t("curatorQueryCount", entry.queries.length)}</Text>
+					</Stack>
+					<Text>{entry.summary}</Text>
+				</Stack>
+			))}
 		</Stack>
 	);
 }
@@ -258,6 +294,7 @@ function CuratorQueryCard({
 	const { t } = useMessages(messages);
 	const selected = query.results.filter((result) => result.selected).length;
 	const provider = providerLabel(query.provider);
+	const waiting = query.status === "pending" || query.status === "searching";
 	return (
 		<Stack data-web-search-curator-query={query.id} gap="xxSmall">
 			<Stack direction="row" gap="small">
@@ -265,7 +302,7 @@ function CuratorQueryCard({
 				{provider === "" ? null : <Text>{provider}</Text>}
 				{query.by === "person" ? <Text>{t("curatorAddedByPerson")}</Text> : null}
 			</Stack>
-			{query.status === "pending" || query.status === "searching" ? (
+			{waiting ? (
 				<Text>{t("curatorSearching")}</Text>
 			) : (
 				<>

@@ -88,6 +88,17 @@ describe("the curator review pane", () => {
 		page.render(
 			<CuratorPanel
 				draft={reviewDraft({ status: "submitted", summary: "Approved summary.", summaryEdited: true })}
+				history={[
+					{
+						id: "past-1",
+						createdAt: 1,
+						finishedAt: 2,
+						status: "cancelled",
+						queries: reviewDraft().queries,
+						summary: "A past review summary.",
+						summaryEdited: false,
+					},
+				]}
 				onDismiss={() => {
 					dismissed = true;
 				}}
@@ -95,6 +106,9 @@ describe("the curator review pane", () => {
 		);
 		await page.screen.findByText("Reviewed summary returned to the agent.");
 		assert.ok(page.screen.getByText("Approved summary."));
+		assert.ok(page.screen.getByText("Past reviews"));
+		assert.ok(page.screen.getByText("A past review summary."));
+		assert.ok(page.screen.getByText("Cancelled"));
 		await page.user.click(await page.screen.findByRole("button", { name: "Clear" }));
 		await waitFor(() => assert.equal(dismissed, true));
 	});

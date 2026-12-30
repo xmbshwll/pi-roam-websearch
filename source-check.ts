@@ -104,6 +104,35 @@ export function classifySource(url: string): SourceQuality {
 	return "unknown";
 }
 
+/** One search answer's part in a source check: the results it found and its error, when any. */
+type EvidenceAnswer = {
+	readonly query: string;
+	readonly error?: string;
+	readonly results: readonly { readonly title: string; readonly url: string; readonly snippet: string }[];
+};
+
+/**
+ * Collects the deduplicated evidence sources of a source check (at most 20, ranked in order) and every query error.
+ */
+export function collectEvidenceSources(answers: readonly EvidenceAnswer[]): {
+	results: Array<{ title: string; url: string; snippet: string; rank: number }>;
+	errors: Array<{ query: string; error: string }>;
+} {
+	const results: Array<{ title: string; url: string; snippet: string; rank: number }> = [];
+	const errors: Array<{ query: string; error: string }> = [];
+	const seen = new Set<string>();
+	for (const answer of answers) {
+		if (answer.error !== undefined) errors.push({ query: answer.query, error: answer.error });
+		for (const result of answer.results) {
+			if (seen.has(result.url)) continue;
+			if (results.length >= 20) break;
+			seen.add(result.url);
+			results.push({ ...result, rank: results.length + 1 });
+		}
+	}
+	return { results, errors };
+}
+
 /** The SHA-256 of a text, as `sha256:<hex>`. */
 export function hashContent(text: string): string {
 	return `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
@@ -233,16 +262,16 @@ export function buildResearchArtifact(input: BuildArtifactInput): ResearchArtifa
 		seen.add(result.url);
 		if (sources.length >= 20) break;
 		const page = fetchedByUrl.get(result.url);
-		const fetched = page !== undefined && page.error === undefined;
+		const readablePage = page !== undefined && page.error === undefined ? page : undefined;
 		sources.push({
 			rank: result.rank ?? index + 1,
 			url: result.url,
 			title: result.title,
 			...(result.snippet === "" ? {} : { snippet: result.snippet }),
 			quality: classifySource(result.url),
-			fetched,
+			fetched: readablePage !== undefined,
 			...(page === undefined ? {} : { fetch_timestamp: Date.now() }),
-			...(page !== undefined && page.error === undefined ? { content_hash: hashContent(page.content) } : {}),
+			...(readablePage === undefined ? {} : { content_hash: hashContent(readablePage.content) }),
 			...(page?.error === undefined ? {} : { fetch_error: page.error }),
 		});
 	}
@@ -272,7 +301,31 @@ export function withClaimAssessment(artifact: ResearchArtifact, claims: string[]
 	return { ...artifact, claims: claims.map((claim) => assessClaim(claim, artifact.passages)) };
 }
 
-/** The model-readable summary of an artifact: status, rationale, sources with their passages, and how to read more. */
+/** Applies a person-reviewed assessment and selected sources to a research artifact. */
+export function withReviewedArtifact(
+	artifact: ResearchArtifact,
+	review: { summary: string; selectedUrls: readonly string[] },
+): ResearchArtifact {
+	const selected = new Set(review.selectedUrls);
+	const kept = artifact.sources.filter((source) => selected.has(source.url));
+	const rankByUrl = new Map(kept.map((source, index) => [source.url, index + 1]));
+	const sources = kept.map((source, index) => ({ ...source, rank: index + 1 }));
+	const passages = artifact.passages.flatMap((passage) => {
+		const source_rank = rankByUrl.get(passage.source_url);
+		return source_rank === undefined ? [] : [{ ...passage, source_rank }];
+	});
+	const claims = artifact.claims?.map((claim) =>
+		claim.claim === artifact.query ? { ...claim, rationale: review.summary } : claim,
+	);
+	return {
+		...artifact,
+		sources,
+		passages,
+		...(claims === undefined ? {} : { claims }),
+		summary: review.summary,
+	};
+}
+
 export function formatSourceCheck(
 	artifact: ResearchArtifact,
 	options: { responseId?: string; contentTool?: string } = {},
@@ -291,11 +344,17 @@ export function formatSourceCheck(
 		lines.push("## Sources");
 		let budget = 4_000;
 		let omitted = 0;
+		const passagesByRank = new Map<number, ResearchPassage[]>();
+		for (const passage of artifact.passages) {
+			const group = passagesByRank.get(passage.source_rank);
+			if (group === undefined) passagesByRank.set(passage.source_rank, [passage]);
+			else group.push(passage);
+		}
 		for (const source of artifact.sources) {
 			lines.push(
 				`${source.rank}. [${source.quality}] ${source.title}${source.fetched ? "" : " (not fetched)"}\n   ${source.url}`,
 			);
-			for (const passage of artifact.passages.filter((candidate) => candidate.source_rank === source.rank)) {
+			for (const passage of passagesByRank.get(source.rank) ?? []) {
 				const flat = passage.text.replace(/\s+/g, " ").trim();
 				const text = flat.length > 400 ? `${flat.slice(0, 400).replace(/[\uD800-\uDBFF]$/, "")}…` : flat;
 				if (text.length > budget) {

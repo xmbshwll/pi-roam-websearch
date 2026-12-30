@@ -75,6 +75,7 @@ describe("the web search tools thing", () => {
 				customSearchProviders: "",
 				providerBaseUrls: "",
 				browserCookies: "",
+				reviewSummaries: true,
 			});
 			const second = await ref.configure!({ searxngUrl: "https://search.example.com/searxng/" }, ctx);
 			assert.deepEqual(second, {
@@ -89,6 +90,7 @@ describe("the web search tools thing", () => {
 				customSearchProviders: "",
 				providerBaseUrls: "",
 				browserCookies: "",
+				reviewSummaries: true,
 			});
 			assert.equal(ref.provider?.value, "duckduckgo");
 			assert.equal(ref.searxngUrl?.value, "https://search.example.com/searxng");
@@ -176,6 +178,9 @@ describe("the web search tools thing", () => {
 			assert.match(changed.providerBaseUrls, /gateway\.ai\.cloudflare\.com/);
 			assert.equal(changed.browserCookies, "chrome:Profile 2");
 			assert.equal(ref.proxy?.value, "http://127.0.0.1:7890");
+			assert.equal(ref.reviewSummaries?.value, true);
+			assert.equal((await ref.configure!({ reviewSummaries: false }, ctx)).reviewSummaries, false);
+			assert.equal(ref.reviewSummaries?.value, false);
 
 			await assert.rejects(ref.configure!({ proxy: "socks5://127.0.0.1:1080" }, ctx), /not an http\(s\) proxy URL/);
 			await assert.rejects(
@@ -203,6 +208,7 @@ describe("the web search tools thing", () => {
 			);
 			// Refusals wrote nothing: the stored settings stay as the successful change left them.
 			assert.equal(ref.proxy?.value, "http://127.0.0.1:7890");
+			assert.equal(ref.reviewSummaries?.value, false);
 			assert.equal(ref.degoogUrl?.value, "https://degoog.example");
 		});
 	});

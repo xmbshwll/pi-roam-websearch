@@ -126,8 +126,52 @@ export function stripHtml(value: string): string {
 		.trim();
 }
 
+/** Clamps a provider's text field to one line and a bounded length. */
+export function clip(value: unknown, max = 600): string {
+	return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/** A trimmed http(s) URL, or blank when the value is not one. */
+export function httpUrl(value: unknown): string {
+	if (typeof value !== "string") return "";
+	const trimmed = value.trim();
+	return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+}
+
+/** Maps provider entries to results, keeping unique http(s) URLs the domain filters admit, up to `numResults`. */
+export function mapResultEntries(
+	entries: readonly unknown[],
+	options: SearchOptions,
+	pick: (entry: Record<string, unknown>) => { title?: unknown; url?: unknown; snippet?: unknown },
+): SearchResult[] {
+	const filters = domainFilters(options.domainFilter);
+	const results: SearchResult[] = [];
+	const seen = new Set<string>();
+	for (const raw of entries) {
+		if (!isRecord(raw)) continue;
+		const item = pick(raw);
+		const url = httpUrl(item.url);
+		if (url === "" || seen.has(url) || !matchesDomainFilters(url, filters)) continue;
+		seen.add(url);
+		results.push({ title: clip(item.title, 300) || url, url, snippet: clip(item.snippet, 800) });
+		if (results.length >= options.numResults) break;
+	}
+	return results;
+}
+
 /** Days back a recency filter reaches. */
 const RECENCY_DAYS: Record<RecencyFilter, number> = { day: 1, week: 7, month: 30, year: 365 };
+const RECENCY_PHRASES: Record<RecencyFilter, string> = {
+	day: "the past 24 hours",
+	week: "the past week",
+	month: "the past month",
+	year: "the past year",
+};
+
+/** How a recency filter reads in a model instruction. */
+export function recencyPhrase(filter: RecencyFilter): string {
+	return RECENCY_PHRASES[filter];
+}
 
 /** The oldest publication time (ms since the epoch) a recency filter admits. */
 export function recencyCutoff(filter: RecencyFilter, now = Date.now()): number {

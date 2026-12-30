@@ -172,20 +172,15 @@ export function searchTool(runner: SearchRunner, maxInlineChars: number) {
 				return out;
 			});
 			const text = searchText(responseId, answers, maxInlineChars, outcome);
-			const structured: {
-				responseId: string;
-				queries: QueryAnswer[];
-				summary?: string;
-				summaryBy?: "gemini" | "openai" | "deterministic";
-				summaryNote?: string;
-				review?: "approved" | "cancelled" | "expired";
-				reviewEdited?: boolean;
-			} = { responseId, queries: answers };
-			if (outcome.summary !== undefined) structured.summary = outcome.summary;
-			if (outcome.summaryBy !== undefined) structured.summaryBy = outcome.summaryBy;
-			if (outcome.summaryNote !== undefined) structured.summaryNote = outcome.summaryNote;
-			if (outcome.review !== undefined) structured.review = outcome.review;
-			if (outcome.reviewEdited === true) structured.reviewEdited = true;
+			const structured = {
+				responseId,
+				queries: answers,
+				...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
+				...(outcome.summaryBy === undefined ? {} : { summaryBy: outcome.summaryBy }),
+				...(outcome.summaryNote === undefined ? {} : { summaryNote: outcome.summaryNote }),
+				...(outcome.review === undefined ? {} : { review: outcome.review }),
+				...(outcome.reviewEdited === true ? { reviewEdited: true } : {}),
+			};
 			return { output: [{ type: "text" as const, text }], structuredOutput: structured };
 		},
 	});
@@ -211,7 +206,7 @@ function storedQueryText(answer: QueryAnswer): string {
 }
 
 /** How a summary-review ended, as the summary's tag in the tool text; undefined when it was not reviewed. */
-function reviewTag(outcome: SearchOutcome): string | undefined {
+function reviewTag(outcome: Pick<SearchOutcome, "review" | "reviewEdited">): string | undefined {
 	if (outcome.review === undefined) return undefined;
 	if (outcome.review !== "approved") return `not reviewed: review ${outcome.review}`;
 	return outcome.reviewEdited === true ? "reviewed and edited by person" : "reviewed by person";
@@ -338,16 +333,7 @@ export function fetchTool(runner: SearchRunner, maxInlineChars: number) {
 				return out;
 			});
 			const text = fetchText(responseId, pages, maxInlineChars);
-			const images = pages.flatMap((page) => [
-				...(page.image === undefined
-					? []
-					: [{ type: "image" as const, data: page.image.data, mimeType: page.image.mimeType }]),
-				...(page.images ?? []).map((image) => ({
-					type: "image" as const,
-					data: image.data,
-					mimeType: image.mimeType,
-				})),
-			]);
+			const images = pages.flatMap(pageImages);
 			return {
 				output: [{ type: "text" as const, text }, ...images],
 				structuredOutput: { responseId, urls: pages },
@@ -364,6 +350,14 @@ type ToolPage = {
 	image?: { data: string; mimeType: string; width?: number; height?: number };
 	images?: Array<{ data: string; mimeType: string; width?: number; height?: number }>;
 };
+
+function imageBlock(image: { data: string; mimeType: string }) {
+	return { type: "image" as const, data: image.data, mimeType: image.mimeType };
+}
+
+function pageImages(page: ToolPage) {
+	return [...(page.image === undefined ? [] : [imageBlock(page.image)]), ...(page.images ?? []).map(imageBlock)];
+}
 
 function pageHead(page: ToolPage): string {
 	return page.title.trim() === "" ? page.url : `${page.title.trim()}\n${page.url}`;
@@ -394,14 +388,20 @@ export function sourceCheckTool(runner: SearchRunner, maxInlineChars: number) {
 		description:
 			"Gathers evidence for a claim: pass `claim` (the assertion to check), optional `queries` (search queries; the " +
 			"claim itself when left out; up to eight), `numResults` (per query; at most 20 sources in all), " +
-			"`fetchContent: true` (read the top 5 pages so passages have exact offsets), `recencyFilter`, `domainFilter` " +
-			"and `provider`. Returns a research artifact with deduplicated sources, passages (snippets and the page " +
+			"`fetchContent: true` (read the top 5 pages so passages have exact offsets), `recencyFilter`, `domainFilter`, " +
+			"`provider` and `workflow` (`summary-review` opens the claim in the Web Search review pane). Returns a research " +
+			"artifact with deduplicated sources, passages (snippets and the page " +
 			"sentences that share the most words with the claim, with their offsets and SHA-256 hashes) and an " +
 			"assessment (`unclear` when passages were found, `missing-evidence` when none were). The tool never judges " +
 			"support or contradiction: review the cited passages. A `responseId` reads the full JSON artifact with the " +
 			"content tool.",
 		parameters: SourceCheckArgs,
-		structuredOutputSchema: obj({ responseId: str(), artifact: ResearchArtifact }),
+		structuredOutputSchema: obj({
+			responseId: str(),
+			artifact: ResearchArtifact,
+			review: opt(oneOf("approved", "cancelled", "expired")),
+			reviewEdited: opt(bool()),
+		}),
 		execute: async (args, _api, context) => {
 			const outcome = await runner.sourceCheck(args, context);
 			const artifact = outcome.artifact;
@@ -409,11 +409,21 @@ export function sourceCheckTool(runner: SearchRunner, maxInlineChars: number) {
 				{ kind: "claim", label: artifact.query, text: JSON.stringify(artifact, null, 2) },
 			]);
 			let text = formatSourceCheck(artifact, { responseId, contentTool: CONTENT_TOOL });
+			const review = reviewTag(outcome);
+			if (review !== undefined) text += `\n\nReview: ${review}`;
 			if (text.length > maxInlineChars) {
 				const notice = `\n\n[…cut; read the full artifact with ${CONTENT_TOOL}({ responseId: "${responseId}", offset: 0 })]`;
 				text = text.slice(0, Math.max(0, maxInlineChars - notice.length)) + notice;
 			}
-			return { output: [{ type: "text" as const, text }], structuredOutput: { responseId, artifact } };
+			return {
+				output: [{ type: "text" as const, text }],
+				structuredOutput: {
+					responseId,
+					artifact,
+					...(outcome.review === undefined ? {} : { review: outcome.review }),
+					...(outcome.reviewEdited === true ? { reviewEdited: true } : {}),
+				},
+			};
 		},
 	});
 }
@@ -495,14 +505,11 @@ export function contentTool(maxInlineChars: number) {
 				const text = `No stored results for responseId "${args.responseId}". They are kept for the life of this session's worker; search or fetch again for a new responseId.`;
 				return contentReply({ responseId: args.responseId, kind: "none", found: "none", text });
 			}
-			if (args.offset !== undefined && args.findText !== undefined) {
+			if (args.findText !== undefined && (args.offset !== undefined || args.limit !== undefined)) {
 				throw invalid("args", "web-search: findText cannot be combined with offset or limit");
 			}
 			if (args.limit !== undefined && args.limit > maxInlineChars) {
 				throw invalid("args", `web-search: limit is at most ${maxInlineChars}; use offset to read the next piece`);
-			}
-			if (args.findText !== undefined && args.limit !== undefined) {
-				throw invalid("args", "web-search: findText cannot be combined with offset or limit");
 			}
 			if (args.queryIndex !== undefined && args.query !== undefined) {
 				throw invalid("args", "web-search: pass queryIndex or query, not both");
@@ -540,9 +547,19 @@ function pickItem(
 	stored: StoredResponse,
 	args: ContentArgs,
 ): { index: number; item: StoredItem } | { problem: string } | undefined {
-	const search = stored.kind === "search";
-	const index = search ? args.queryIndex : stored.kind === "fetch" ? args.urlIndex : undefined;
-	const label = search ? args.query : stored.kind === "fetch" ? args.url : undefined;
+	if (stored.kind === "source_check") {
+		return stored.items.length === 1 ? { index: 0, item: stored.items[0]! } : undefined;
+	}
+	let index: number | undefined;
+	let label: string | undefined;
+	if (stored.kind === "search") {
+		index = args.queryIndex;
+		label = args.query;
+	} else {
+		index = args.urlIndex;
+		label = args.url;
+	}
+	const noun = stored.kind === "search" ? "query" : "URL";
 	let chosen: number | undefined;
 	if (index !== undefined) {
 		if (index >= stored.items.length) {
@@ -561,7 +578,7 @@ function pickItem(
 		if (chosen < 0) {
 			const listing = stored.items.map((item, at) => `[${at}] ${item.label}`).join("; ");
 			return {
-				problem: `No stored ${search ? "query" : "URL"} matches "${wanted}" in responseId "${args.responseId}". Stored: ${listing}`,
+				problem: `No stored ${noun} matches "${wanted}" in responseId "${args.responseId}". Stored: ${listing}`,
 			};
 		}
 	}
@@ -571,7 +588,15 @@ function pickItem(
 }
 
 function pickerHint(stored: StoredResponse, index: number): string {
-	return stored.kind === "search" ? `queryIndex: ${index}` : stored.kind === "fetch" ? `urlIndex: ${index}` : "";
+	if (stored.kind === "search") return `queryIndex: ${index}`;
+	if (stored.kind === "fetch") return `urlIndex: ${index}`;
+	return "";
+}
+
+function pickerFor(stored: StoredResponse, args: ContentArgs): number | string | undefined {
+	if (stored.kind === "search") return args.queryIndex ?? args.query;
+	if (stored.kind === "fetch") return args.urlIndex ?? args.url;
+	return undefined;
 }
 
 function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: number): ContentValue {
@@ -580,12 +605,7 @@ function readContent(stored: StoredResponse, args: ContentArgs, maxInlineChars: 
 	if (picked !== undefined && "problem" in picked) {
 		return { ...base, found: "error", text: picked.problem };
 	}
-	const picker =
-		stored.kind === "search"
-			? (args.queryIndex ?? args.query)
-			: stored.kind === "fetch"
-				? (args.urlIndex ?? args.url)
-				: undefined;
+	const picker = pickerFor(stored, args);
 
 	if (args.findText !== undefined) {
 		const targets: { index: number; item: StoredItem }[] =

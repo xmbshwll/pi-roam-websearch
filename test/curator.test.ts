@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type Reference, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { CuratorStore } from "../contract.server.ts";
-import { type CuratorSnapshot, WebSearchToolsKind } from "../contract.ts";
+import { CuratorSession, type CuratorSnapshot, WebSearchToolsKind } from "../contract.ts";
 import { type CuratorReviewDeps, runCuratorReview } from "../curator.ts";
 import { webSearchPlugin } from "../plugin.ts";
 import webSearchServer from "../server.ts";
@@ -47,6 +47,44 @@ async function untilDraft(
 }
 
 describe("the curator store", () => {
+	it("keeps finished reviews in a persisted session history across a reload", async () => {
+		await n.host.root(async (ctx) => {
+			const ref = await ctx.get(CuratorStore, { session: SESSION });
+			await ref.begin(
+				{
+					queries: [
+						{
+							query: "history query",
+							results: [{ title: "H", url: "https://history.example", snippet: "h" }],
+						},
+					],
+					summary: "History summary.",
+					expiresAt: Date.now() + 60_000,
+				},
+				ctx,
+			);
+			await ref.submit({ summary: "History kept." }, ctx);
+			await ref.dismiss({}, ctx);
+		}, context);
+		const readHistory = async () => {
+			const ref = await n.host.get(CuratorSession, { session: SESSION }, context);
+			try {
+				return ref.history?.value ?? [];
+			} finally {
+				ref.release();
+			}
+		};
+		let history = await readHistory();
+		assert.equal(history.length, 1);
+		assert.equal(history[0]!.summary, "History kept.");
+		assert.equal(history[0]!.status, "submitted");
+		await n.reload();
+		history = await readHistory();
+		assert.equal(history.length, 1);
+		assert.equal(history[0]!.summary, "History kept.");
+		assert.equal(history[0]!.queries[0]!.query, "history query");
+	});
+
 	it("starts a review, adds queries, changes selection and summary, and finishes submitted, cancelled or expired", async () => {
 		const ref = await store();
 		try {

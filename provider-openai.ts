@@ -7,6 +7,7 @@ import {
 	domainFilters,
 	fetchJson,
 	isRecord,
+	recencyPhrase,
 	type SearchOptions,
 	type SearchResponse,
 	type SearchResult,
@@ -29,15 +30,7 @@ function searchInstruction(options: SearchOptions, kind: "web" | "x"): string {
 		"Cite your sources inline.",
 		`Today's date is ${new Date().toISOString().slice(0, 10)} (UTC).`,
 	];
-	if (options.recencyFilter) {
-		const labels: Record<string, string> = {
-			day: "the past 24 hours",
-			week: "the past week",
-			month: "the past month",
-			year: "the past year",
-		};
-		lines.push(`Prefer sources from ${labels[options.recencyFilter]}.`);
-	}
+	if (options.recencyFilter) lines.push(`Prefer sources from ${recencyPhrase(options.recencyFilter)}.`);
 	lines.push(`Prefer around ${Math.min(options.numResults, 20)} distinct sources.`);
 	const filters = domainFilters(options.domainFilter);
 	if (filters.allowed.length > 0) lines.push(`Only use sources from: ${filters.allowed.join(", ")}.`);
@@ -115,9 +108,8 @@ export function parseResponsesSearch(
 		if (!isRecord(item)) continue;
 		if (item.type !== "web_search_call" && item.type !== "x_search_call" && item.type !== "web_search_call_result")
 			continue;
-		const value = item as Record<string, unknown>;
-		const action = isRecord(value.action) ? value.action : undefined;
-		for (const group of [action?.sources, value.sources, value.results, action?.results]) {
+		const action = isRecord(item.action) ? item.action : undefined;
+		for (const group of [action?.sources, item.sources, item.results, action?.results]) {
 			if (!Array.isArray(group)) continue;
 			for (const source of group) {
 				const url = sourceUrl(source);
@@ -138,6 +130,19 @@ export function parseResponsesSearch(
 	};
 }
 
+/** The hosted `web_search` tool definition with the call's domain filters. */
+export function responsesWebSearchTool(options: SearchOptions): Record<string, unknown> {
+	const filters = domainFilters(options.domainFilter);
+	if (filters.allowed.length === 0 && filters.blocked.length === 0) return { type: "web_search" };
+	return {
+		type: "web_search",
+		filters: {
+			...(filters.allowed.length > 0 ? { allowed_domains: filters.allowed } : {}),
+			...(filters.blocked.length > 0 ? { blocked_domains: filters.blocked } : {}),
+		},
+	};
+}
+
 /** Searches with OpenAI's hosted `web_search` (Responses API) and an OpenAI API key. */
 export async function searchOpenAI(
 	query: string,
@@ -145,14 +150,6 @@ export async function searchOpenAI(
 	apiKey: string,
 	model?: string,
 ): Promise<SearchResponse> {
-	const filters = domainFilters(options.domainFilter);
-	const tool: Record<string, unknown> = { type: "web_search" };
-	if (filters.allowed.length > 0 || filters.blocked.length > 0) {
-		tool.filters = {
-			...(filters.allowed.length > 0 ? { allowed_domains: filters.allowed } : {}),
-			...(filters.blocked.length > 0 ? { blocked_domains: filters.blocked } : {}),
-		};
-	}
 	const { data } = await fetchJson(
 		OPENAI_RESPONSES_URL,
 		{
@@ -166,7 +163,7 @@ export async function searchOpenAI(
 						content: [{ type: "input_text", text: `${searchInstruction(options, "web")}\n\n${query}` }],
 					},
 				],
-				tools: [tool],
+				tools: [responsesWebSearchTool(options)],
 				include: ["web_search_call.action.sources"],
 			}),
 		},

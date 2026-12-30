@@ -12,6 +12,7 @@ import {
 	formatSourceCheck,
 	hashContent,
 	withClaimAssessment,
+	withReviewedArtifact,
 } from "../source-check.ts";
 
 describe("classifySource", () => {
@@ -139,6 +140,40 @@ describe("buildResearchArtifact", () => {
 		});
 		assert.deepEqual(artifact.errors, [{ query: "x", error: "Every provider failed" }]);
 		assert.equal(artifact.claims, undefined);
+	});
+});
+
+describe("withReviewedArtifact", () => {
+	it("keeps only selected sources and their passages, renumbers ranks and applies the reviewed rationale", () => {
+		const artifact = withClaimAssessment(
+			buildResearchArtifact({
+				query: "Pi Roam agentic",
+				provider: "duckduckgo",
+				results: [
+					{ title: "Keep", url: "https://keep.example", snippet: "Pi Roam is agentic." },
+					{ title: "Drop", url: "https://drop.example", snippet: "Pi Roam is another thing." },
+				],
+				fetched: [{ url: "https://keep.example", title: "Keep", content: "Pi Roam is agentic." }],
+			}),
+			["Pi Roam agentic"],
+		);
+		const reviewed = withReviewedArtifact(artifact, {
+			summary: "Person-reviewed rationale.",
+			selectedUrls: ["https://keep.example"],
+		});
+		assert.equal(reviewed.sources.length, 1);
+		assert.equal(reviewed.sources[0]!.url, "https://keep.example");
+		assert.equal(reviewed.sources[0]!.rank, 1);
+		assert.equal(
+			reviewed.passages.every((passage) => passage.source_url === "https://keep.example"),
+			true,
+		);
+		assert.equal(
+			reviewed.passages.every((passage) => passage.source_rank === 1),
+			true,
+		);
+		assert.equal(reviewed.claims?.[0]?.rationale, "Person-reviewed rationale.");
+		assert.equal(reviewed.summary, "Person-reviewed rationale.");
 	});
 });
 

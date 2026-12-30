@@ -101,6 +101,7 @@ export const WebSearchValues = obj({
 	customSearchProviders: str(),
 	providerBaseUrls: str(),
 	browserCookies: str(),
+	reviewSummaries: bool(),
 });
 
 /** The non-secret settings of a web search tools thing (see `WebSearchValues`). */
@@ -119,6 +120,7 @@ export const WebSearchChange = obj({
 	customSearchProviders: opt(str({ max: 20_000 })),
 	providerBaseUrls: opt(str({ max: 10_000 })),
 	browserCookies: opt(str({ max: 100 })),
+	reviewSummaries: opt(bool()),
 });
 
 /** A change of the settings (see `WebSearchChange`). */
@@ -287,6 +289,12 @@ export const SourceCheckArgs = obj({
 			'Search with this provider only (a provider name, a custom provider from Settings, or "auto").',
 		),
 	),
+	workflow: opt(
+		described(
+			oneOf("none", "summary-review"),
+			"`none` (the default) returns the artifact directly; `summary-review` opens the claim in the Web Search review pane for the person to edit its assessment and keep or drop sources.",
+		),
+	),
 });
 
 /** What a source check takes (see `SourceCheckArgs`). */
@@ -351,7 +359,11 @@ export const ResearchArtifact = obj({
 export type ResearchArtifact = Static<typeof ResearchArtifact>;
 
 /** What a source check answers: the artifact, with sources, passages and the claim's assessment. */
-export const SourceCheckOutcome = obj({ artifact: ResearchArtifact });
+export const SourceCheckOutcome = obj({
+	artifact: ResearchArtifact,
+	review: opt(oneOf("approved", "cancelled", "expired")),
+	reviewEdited: opt(bool()),
+});
 
 /** What a source check answers (see `SourceCheckOutcome`). */
 export type SourceCheckOutcome = Static<typeof SourceCheckOutcome>;
@@ -369,6 +381,7 @@ export const FIRST_VALUES: WebSearchValues = {
 	customSearchProviders: "",
 	providerBaseUrls: "",
 	browserCookies: "",
+	reviewSummaries: true,
 };
 
 /**
@@ -395,6 +408,7 @@ export const WebSearchToolsKind = webSearchPlugin.thing("tools", {
 		customSearchProviders: str(),
 		providerBaseUrls: str(),
 		browserCookies: str(),
+		reviewSummaries: bool(),
 		keyed: arr(KeyedProvider),
 	},
 	methods: {
@@ -435,6 +449,7 @@ export const WebSearchToolsKind = webSearchPlugin.thing("tools", {
 				"customSearchProviders",
 				"providerBaseUrls",
 				"browserCookies",
+				"reviewSummaries",
 				"keyed",
 			],
 			atLeast: viewer,
@@ -465,6 +480,7 @@ export const WebSearchToolsKind = webSearchPlugin.thing("tools", {
 		customSearchProviders: opt(str({ max: 20_000 })),
 		providerBaseUrls: opt(str({ max: 10_000 })),
 		browserCookies: opt(str({ max: 100 })),
+		reviewSummaries: opt(bool()),
 	}),
 	seed: { name: "Web Search", input: {} },
 });
@@ -555,6 +571,28 @@ export const CuratorDraft = obj({
 /** A curator review of one search (see `CuratorDraft`). */
 export type CuratorDraft = Static<typeof CuratorDraft>;
 
+/** How a finished review ended: submitted, cancelled or expired. */
+export const CuratorFinishedStatus = oneOf("submitted", "cancelled", "expired");
+
+/** How a finished review ended (see `CuratorFinishedStatus`). */
+export type CuratorFinishedStatus = Static<typeof CuratorFinishedStatus>;
+
+/** One past review kept in a session's history. */
+export const CuratorHistoryEntry = obj({
+	id: str(),
+	createdAt: num(),
+	finishedAt: num(),
+	status: CuratorFinishedStatus,
+	queries: arr(CuratorQuery),
+	summary: str(),
+	summaryBy: opt(SummaryBy),
+	summaryNote: opt(str()),
+	summaryEdited: bool(),
+});
+
+/** One past review kept in a session's history (see `CuratorHistoryEntry`). */
+export type CuratorHistoryEntry = Static<typeof CuratorHistoryEntry>;
+
 /** A curator store's answer at a revision: the current draft (none between reviews) and the change count. */
 export const CuratorSnapshot = obj({
 	revision: int({ min: 0 }),
@@ -628,7 +666,7 @@ export const CuratorSession = webSearchPlugin.remote("curator", {
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { draft: union([nul(), CuratorDraft]) },
+	state: { draft: union([nul(), CuratorDraft]), history: arr(CuratorHistoryEntry) },
 	methods: {
 		/** Adds a query the person wrote; the waiting tool call searches it and answers its id. */
 		addSearch: method(CuratorAddSearchArgs, str()),

@@ -30,6 +30,7 @@ export type PiProviderHolder = ReturnType<typeof thingAs<typeof ModelProvider>>;
 
 type ProviderRef = Awaited<ReturnType<PiProviderHolder>>;
 type SessionModelsRef = Reference<typeof SessionModels>;
+type HeldCandidate = { provider: ProviderId; providerType: PiSearchProviderType; ref: ProviderRef };
 
 /** Whether `value` is one of the Pi model provider types usable for search. */
 export function isPiSearchProviderType(value: string): value is PiSearchProviderType {
@@ -167,20 +168,32 @@ async function holdCandidates(
 	ctx: Ctx<PiRoamPrincipal>,
 	providerIds: readonly ProviderId[],
 	candidates: readonly PiSearchProviderType[],
-): Promise<Array<{ provider: ProviderId; providerType: PiSearchProviderType; ref: ProviderRef }>> {
+): Promise<HeldCandidate[]> {
 	const principal = ctx.principal;
 	if (principal?.kind !== "worker") return [];
 	const workspaces: WorkspaceId[] = [principal.session as unknown as WorkspaceId, "" as WorkspaceId];
-	const held: Array<{ provider: ProviderId; providerType: PiSearchProviderType; ref: ProviderRef }> = [];
+	const held: HeldCandidate[] = [];
 	for (const provider of providerIds) {
 		const ref = await holdProvider(asProvider, ctx, provider, workspaces);
 		if (ref === undefined) continue;
-		const providerType = ref.info?.value.providerType;
-		if (typeof providerType !== "string" || !isPiSearchProviderType(providerType)) continue;
+		const rawType = ref.info?.value.providerType;
+		if (typeof rawType !== "string" || !isPiSearchProviderType(rawType)) continue;
+		const providerType: PiSearchProviderType = rawType;
 		if (!candidates.includes(providerType)) continue;
 		held.push({ provider, providerType, ref });
 	}
 	return held;
+}
+
+/** The requested signed-in-capable providers held for this session, with its model rows. */
+async function heldForSession(
+	asProvider: PiProviderHolder,
+	ctx: Ctx<PiRoamPrincipal>,
+	candidates: readonly PiSearchProviderType[],
+): Promise<{ models: SessionModelList; held: HeldCandidate[] } | undefined> {
+	const models = await readSessionModels(ctx);
+	if (models === undefined) return undefined;
+	return { models, held: await holdCandidates(asProvider, ctx, models.providerIds, candidates) };
 }
 
 /** The Pi model provider types available (signed in and listed for this session's agents) from `candidates`. */
@@ -190,11 +203,10 @@ export async function discoverPiProviders(
 	candidates: readonly PiSearchProviderType[] = PI_SEARCH_PROVIDER_TYPES,
 ): Promise<PiSearchProviderType[]> {
 	return attempt(async () => {
-		const models = await readSessionModels(ctx);
-		if (models === undefined) return [] as PiSearchProviderType[];
-		const held = await holdCandidates(asProvider, ctx, models.providerIds, candidates);
+		const found = await heldForSession(asProvider, ctx, candidates);
+		if (found === undefined) return [] as PiSearchProviderType[];
 		const types = new Set<PiSearchProviderType>();
-		for (const { providerType, ref } of held) {
+		for (const { providerType, ref } of found.held) {
 			if (isSignedIn(ref)) types.add(providerType);
 		}
 		return [...types];
@@ -212,22 +224,21 @@ export async function authorizePiProvider(
 	providerType: PiSearchProviderType,
 	preferredModel?: string,
 ): Promise<PiSearchCredential | undefined> {
-	const models = await readSessionModels(ctx);
-	if (models === undefined) return undefined;
-	const held = await holdCandidates(asProvider, ctx, models.providerIds, [providerType]);
+	const found = await heldForSession(asProvider, ctx, [providerType]);
+	if (found === undefined) return undefined;
 	let lastError: unknown;
-	for (const { provider, ref } of held) {
+	for (const { provider, ref } of found.held) {
 		if (!isSignedIn(ref)) continue;
-		const listed = pickPiProviderModel(models.rows, provider, providerType);
-		const preferred = preferredModel?.trim();
-		const model = preferred === undefined || preferred === "" ? listed : preferred;
-		const revision = model === undefined ? undefined : await boundRevision(models.list, provider, model, ctx);
+		const listed = pickPiProviderModel(found.models.rows, provider, providerType);
+		const model = preferredModel?.trim() || listed;
+		const revision = model === undefined ? undefined : await boundRevision(found.models.list, provider, model, ctx);
 		const authorize = ref.authorize;
 		if (typeof authorize !== "function") continue;
 		try {
-			const args: { model?: ModelId; revision?: string } = {};
-			if (model !== undefined) args.model = model as ModelId;
-			if (revision !== undefined) args.revision = revision;
+			const args: { model?: ModelId; revision?: string } = {
+				...(model === undefined ? {} : { model: model as ModelId }),
+				...(revision === undefined ? {} : { revision }),
+			};
 			const result = await authorize(args, ctx);
 			const credential = credentialHeaders(result.auth.apiKey, result.auth.headers);
 			if (credential.apiKey === "") continue;

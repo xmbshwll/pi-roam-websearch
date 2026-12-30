@@ -2,10 +2,10 @@
 // an answer about the video from Gemini's API with a Gemini API key and a prompt. Shaped after pi-web-access's
 // youtube-extract.ts (MIT, (c) Nico Bailon); this version needs no yt-dlp or ffmpeg.
 
-import { DEFAULT_GEMINI_MODEL, geminiAnswerText, geminiGenerate } from "./gemini-api.ts";
+import { DEFAULT_GEMINI_MODEL, geminiAnswerText, geminiGenerate, hasGeminiAccess } from "./gemini-api.ts";
 import { geminiWebCookies, queryGeminiWeb } from "./gemini-web.ts";
 import { netFetch } from "./net.ts";
-import { BROWSER_USER_AGENT, errorMessage, withTimeout } from "./provider-kit.ts";
+import { BROWSER_USER_AGENT, errorMessage, isRecord, withTimeout } from "./provider-kit.ts";
 
 /** What a YouTube fetch takes: a prompt for Gemini video understanding (needs a Gemini API key), and its model. */
 export type YouTubeOptions = {
@@ -28,6 +28,10 @@ const YOUTUBE_REGEX =
 	/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?.*v=|shorts\/|live\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const PAGE_TIMEOUT_MS = 30_000;
 const YOUTUBE_HEADERS = { "User-Agent": BROWSER_USER_AGENT, "Accept-Language": "en-US,en;q=0.9" };
+
+function youTubeError(error: string): YouTubeResult {
+	return { title: "", content: "", error };
+}
 
 /** The video id of a YouTube URL (`watch?v=`, `shorts/`, `live/`, `embed/`, `youtu.be/`), else null. */
 export function youTubeVideoId(url: string): string | null {
@@ -70,10 +74,6 @@ function jsonAfter(html: string, marker: string): unknown {
 		}
 	}
 	return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function formatTime(seconds: number): string {
@@ -190,7 +190,7 @@ export async function fetchYouTube(url: string, options: YouTubeOptions = {}): P
 	if (videoId === null) return null;
 	const canonical = `https://www.youtube.com/watch?v=${videoId}`;
 	const prompt = options.prompt?.trim() ?? "";
-	const hasGeminiApi = options.geminiKey !== undefined || options.geminiAdc === true || options.geminiGateway === true;
+	const hasGeminiApi = hasGeminiAccess(options);
 	const browserCookies = options.browserCookies?.trim() ?? "";
 	if (prompt !== "" && hasGeminiApi) {
 		try {
@@ -214,7 +214,7 @@ export async function fetchYouTube(url: string, options: YouTubeOptions = {}): P
 			return { title: "YouTube video analysis", content: text };
 		} catch (err) {
 			if (options.signal?.aborted) throw err;
-			return { title: "", content: "", error: `Gemini video analysis failed: ${errorMessage(err)}` };
+			return youTubeError(`Gemini video analysis failed: ${errorMessage(err)}`);
 		}
 	}
 	if (prompt !== "" && !hasGeminiApi && browserCookies !== "") {
@@ -226,20 +226,17 @@ export async function fetchYouTube(url: string, options: YouTubeOptions = {}): P
 			return { title: "YouTube video analysis (Gemini Web)", content: text };
 		} catch (err) {
 			if (options.signal?.aborted) throw err;
-			return { title: "", content: "", error: `Gemini Web video analysis failed: ${errorMessage(err)}` };
+			return youTubeError(`Gemini Web video analysis failed: ${errorMessage(err)}`);
 		}
 	}
 	try {
 		const { title, author, description, lines } = await fetchTranscript(videoId, options.signal);
-		const header = [`# ${title}`, author === "" ? "" : `Channel: ${author}`, ""].filter(
-			(line, i, all) => line !== "" || i < all.length - 1,
-		);
-		const parts = [...header];
+		const parts = author === "" ? [`# ${title}`, ""] : [`# ${title}`, `Channel: ${author}`];
 		if (description !== "") parts.push("## Description", "", description.slice(0, 2_000), "");
 		parts.push("## Transcript", "", lines.join("\n"));
 		return { title, content: parts.join("\n") };
 	} catch (err) {
 		if (options.signal?.aborted) throw err;
-		return { title: "", content: "", error: errorMessage(err) };
+		return youTubeError(errorMessage(err));
 	}
 }

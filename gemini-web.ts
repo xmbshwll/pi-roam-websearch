@@ -62,7 +62,7 @@ function cookieHeader(cookies: CookieMap): string {
 function getNested(value: unknown, path: readonly number[]): unknown {
 	let current: unknown = value;
 	for (const part of path) {
-		if (current === null || current === undefined || !Array.isArray(current)) return undefined;
+		if (!Array.isArray(current)) return undefined;
 		current = (current as unknown[])[part];
 	}
 	return current;

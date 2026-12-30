@@ -73,6 +73,7 @@ const Config = obj({
 	customSearchProviders: str(),
 	providerBaseUrls: str(),
 	browserCookies: str(),
+	reviewSummaries: bool(),
 	keyed: arr(KeyedProvider),
 });
 
@@ -156,6 +157,7 @@ function config() {
 						customSearchProviders: read.customSearchProviders.value,
 						providerBaseUrls: read.providerBaseUrls.value,
 						browserCookies: read.browserCookies.value,
+						reviewSummaries: read.reviewSummaries.value,
 						keyed: read.keyed.value,
 					};
 				}, context),
@@ -192,7 +194,8 @@ function configure() {
 			`Changes the settings you give of web search tools you may edit (${KIND_FROM}): \`provider\`, \`searxngUrl\`, ` +
 			"`maxInlineChars`, and the advanced fields `proxy` (http(s) proxy URL), `ssrfAllowRanges` (comma-separated " +
 			"CIDRs exempt from the private-address guard), `cloudflareAccountId`, `ninerouterUrl`, `degoogUrl` and " +
-			"`customSearchProviders` (JSON — not readable back through this tool). Answers the settings now.",
+			"`customSearchProviders` (JSON — not readable back through this tool), `providerBaseUrls`, `browserCookies` " +
+			"and `reviewSummaries` (auto-summary waits for review in the pane). Answers the settings now.",
 		parameters: obj({
 			thing: WebSearchToolsId,
 			provider: opt(ProviderChoice),
@@ -206,6 +209,7 @@ function configure() {
 			customSearchProviders: opt(str({ max: 20_000 })),
 			providerBaseUrls: opt(str({ max: 10_000 })),
 			browserCookies: opt(str({ max: 100 })),
+			reviewSummaries: opt(bool()),
 		}),
 		structuredOutputSchema: WebSearchValues,
 		execute: async ({ thing, ...change }, _api, context) =>

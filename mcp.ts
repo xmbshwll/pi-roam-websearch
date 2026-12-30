@@ -12,12 +12,19 @@ import { parseCustomSearchConfigs } from "./custom-search.ts";
 import { type FetchedPage, fetchPage } from "./extract.ts";
 import { hasAdcCredentials } from "./gemini-adc.ts";
 import { configureNet, validProxyUrl } from "./net.ts";
+import { errorMessage, isRecord } from "./provider-kit.ts";
 import { KEYED_PROVIDERS, type KeyedProvider, PROVIDER_TITLES } from "./provider-meta.ts";
 import type { SearchKeys } from "./search.ts";
 import { searchQueries } from "./search.ts";
-import { buildResearchArtifact, formatSourceCheck, withClaimAssessment } from "./source-check.ts";
+import {
+	buildResearchArtifact,
+	collectEvidenceSources,
+	formatSourceCheck,
+	withClaimAssessment,
+} from "./source-check.ts";
+import { summarizeSearch } from "./summary.ts";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const cache = new ResponseCache();
 
 const KEY_ENV: Record<KeyedProvider, string> = {
@@ -68,9 +75,7 @@ function customFromEnv(): ReturnType<typeof parseCustomSearchConfigs> {
 	try {
 		return parseCustomSearchConfigs(text);
 	} catch (err) {
-		process.stderr.write(
-			`pi-roam-web-search-mcp: CUSTOM_SEARCH_PROVIDERS ignored: ${err instanceof Error ? err.message : String(err)}\n`,
-		);
+		process.stderr.write(`pi-roam-web-search-mcp: CUSTOM_SEARCH_PROVIDERS ignored: ${errorMessage(err)}\n`);
 		return {};
 	}
 }
@@ -236,10 +241,10 @@ async function webSearch(args: Json): Promise<Json> {
 	let summary: string | undefined;
 	let summaryBy: string | undefined;
 	if (args.workflow === "auto-summary" || args.workflow === "summary-review") {
-		const { summarizeSearch } = await import("./summary.ts");
+		const keys = keysFromEnv();
 		const result = await summarizeSearch(answers, {
-			...(keysFromEnv().gemini === undefined ? {} : { geminiKey: keysFromEnv().gemini }),
-			...(keysFromEnv().openai === undefined ? {} : { openaiKey: keysFromEnv().openai }),
+			...(keys.gemini === undefined ? {} : { geminiKey: keys.gemini }),
+			...(keys.openai === undefined ? {} : { openaiKey: keys.openai }),
 			geminiAdc: hasAdcCredentials(),
 		});
 		summary = result.summary;
@@ -417,18 +422,7 @@ async function sourceCheck(args: Json): Promise<Json> {
 		engineConfig(),
 		typeof args.provider === "string" ? args.provider : undefined,
 	);
-	const results: Array<{ title: string; url: string; snippet: string; rank: number }> = [];
-	const errors: Array<{ query: string; error: string }> = [];
-	const seen = new Set<string>();
-	for (const answer of answers) {
-		if (answer.error !== undefined) errors.push({ query: answer.query, error: answer.error });
-		for (const result of answer.results) {
-			if (seen.has(result.url)) continue;
-			seen.add(result.url);
-			results.push({ ...result, rank: results.length + 1 });
-			if (results.length >= 20) break;
-		}
-	}
+	const { results, errors } = collectEvidenceSources(answers);
 	const fetched: FetchedPage[] = [];
 	if (args.fetchContent === true && results.length > 0) {
 		for (const result of results.slice(0, 5)) {
@@ -478,7 +472,7 @@ async function callTool(name: string, args: Json): Promise<Json> {
 				return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
 		}
 	} catch (err) {
-		return { content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }], isError: true };
+		return { content: [{ type: "text", text: errorMessage(err) }], isError: true };
 	}
 }
 
@@ -528,8 +522,8 @@ input.on("line", (line) => {
 	let message: Json;
 	try {
 		const parsed = JSON.parse(trimmed) as unknown;
-		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not an object");
-		message = parsed as Json;
+		if (!isRecord(parsed)) throw new Error("not an object");
+		message = parsed;
 	} catch {
 		send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
 		return;
@@ -539,7 +533,7 @@ input.on("line", (line) => {
 			send({
 				jsonrpc: "2.0",
 				id: message.id,
-				error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
+				error: { code: -32603, message: errorMessage(err) },
 			});
 		}
 	});

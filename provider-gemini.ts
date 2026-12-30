@@ -8,10 +8,12 @@ import { netFetch } from "./net.ts";
 import {
 	domainFilters,
 	isRecord,
+	recencyPhrase,
 	type SearchOptions,
 	type SearchResponse,
 	type SearchResult,
 	withSiteTerms,
+	withTimeout,
 } from "./provider-kit.ts";
 
 /** Resolves a grounding redirect to its target with one HEAD request; the redirect itself when that fails. */
@@ -21,7 +23,7 @@ async function resolveRedirect(url: string, signal?: AbortSignal): Promise<strin
 		const response = await netFetch(url, {
 			method: "HEAD",
 			redirect: "manual",
-			signal: AbortSignal.any([AbortSignal.timeout(5_000), ...(signal === undefined ? [] : [signal])]),
+			signal: withTimeout(5_000, signal),
 		});
 		return response.headers.get("location") ?? url;
 	} catch {
@@ -37,17 +39,8 @@ export async function searchGemini(
 	model?: string,
 ): Promise<SearchResponse> {
 	const filters = domainFilters(options.domainFilter);
-	let prompt = query;
-	if (filters.allowed.length > 0 || filters.blocked.length > 0) prompt = withSiteTerms(query, filters);
-	if (options.recencyFilter) {
-		const labels: Record<string, string> = {
-			day: "the past 24 hours",
-			week: "the past week",
-			month: "the past month",
-			year: "the past year",
-		};
-		prompt = `${prompt} (prefer sources from ${labels[options.recencyFilter]})`;
-	}
+	let prompt = withSiteTerms(query, filters);
+	if (options.recencyFilter) prompt = `${prompt} (prefer sources from ${recencyPhrase(options.recencyFilter)})`;
 	const data = await geminiGenerate({
 		...(apiKey === undefined ? {} : { apiKey }),
 		...(model === undefined ? {} : { model }),

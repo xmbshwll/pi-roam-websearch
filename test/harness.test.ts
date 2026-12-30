@@ -183,4 +183,66 @@ describe("a session's web search tools", () => {
 			},
 		);
 	});
+	it("opens the review pane for auto-summary by default and for source_check with summary-review", async () => {
+		await withFetch(
+			() => text(ddgHtml("Pi Roam", "https://pi.dev/roam")),
+			async () => {
+				const autoCode = [
+					'const r = await tools.xmbshwll__web_search__tools__search({ query: "pi roam", provider: "duckduckgo", workflow: "auto-summary" });',
+					"return { review: r.review, summary: r.summary };",
+				].join("\n");
+				h.respond([
+					fauxAssistantMessage([fauxToolCall("codemode", { code: autoCode })], { stopReason: "toolUse" }),
+					fauxAssistantMessage([fauxText("Reviewed.")]),
+					fauxAssistantMessage(
+						[
+							fauxToolCall("codemode", {
+								code: [
+									'const r = await tools.xmbshwll__web_search__tools__source_check({ claim: "Pi Roam is an agentic OS", provider: "duckduckgo", workflow: "summary-review" });',
+									"return { review: r.review, summary: r.artifact.summary, rationale: r.artifact.claims[0].rationale, sources: r.artifact.sources.length };",
+								].join("\n"),
+							}),
+						],
+						{ stopReason: "toolUse" },
+					),
+					fauxAssistantMessage([fauxText("Checked.")]),
+				]);
+				const automated = h.ask("Auto summarize.", context);
+				const curator = await t.host.get(CuratorSession, { session: h.session }, context);
+				try {
+					await waitFor(() => {
+						const now = curator.draft?.value ?? null;
+						return now?.status === "review" ? now : undefined;
+					}, "auto-summary review");
+					await curator.submit({ summary: "Auto-reviewed summary." }, context);
+				} finally {
+					curator.release();
+				}
+				const autoAnswer = await automated;
+				assert.equal(autoAnswer.status, "done");
+				const autoResult = scriptResult(h.results());
+				assert.equal(autoResult.review, "approved");
+				assert.equal(autoResult.summary, "Auto-reviewed summary.");
+
+				const checked = h.ask("Check a claim.", context);
+				const claimCurator = await t.host.get(CuratorSession, { session: h.session }, context);
+				try {
+					await waitFor(() => {
+						const now = claimCurator.draft?.value ?? null;
+						return now?.status === "review" ? now : undefined;
+					}, "source_check review");
+					await claimCurator.submit({ summary: "Claim reviewed by person." }, context);
+				} finally {
+					claimCurator.release();
+				}
+				const claimAnswer = await checked;
+				assert.equal(claimAnswer.status, "done");
+				const claimResult = scriptResult([h.results().at(-1)!]);
+				assert.equal(claimResult.review, "approved");
+				assert.equal(claimResult.summary, "Claim reviewed by person.");
+				assert.equal(claimResult.rationale, "Claim reviewed by person.");
+				assert.equal(claimResult.sources, 1);
+			},
+		);
+	});
 });

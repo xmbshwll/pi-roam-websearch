@@ -32,15 +32,19 @@ GitHub, YouTube), gather cited evidence for a claim, and keep API keys in Pi's s
     deduplicates to at most 20 sources, optionally reads the top five pages (`fetchContent: true`) and returns a
     research artifact: sources with quality hints, passages (search snippets plus the page sentences that share the
     most words with the claim) with exact offsets and SHA-256 hashes, and an assessment. It never judges support or
-    contradiction automatically: passages give `unclear`, none give `missing-evidence`. The full JSON artifact is
-    stored by `responseId` for the content tool.
-  - **Summary workflows**: search and source_check take `workflow: "auto-summary"` or `"summary-review"` (search): a
-    model-written summary added above the numbered results — Gemini (API key or Google ADC), else OpenAI (API key),
-    else a deterministic snippet summary with a note saying why. `workflow: "summary-review"` inside a session opens
-    the **Web Search review** side pane (and a "Review search" button in the session header) while the tool call
-    waits: the person edits the summary, keeps or drops sources, adds searches (with a provider picker), regenerates
-    the summary from the selected results, then approves (the agent gets the reviewed summary and selected sources)
-    or cancels (the agent gets the unreviewed summary); the review times out after 15 minutes.
+    contradiction automatically: passages give `unclear`, none give `missing-evidence`. With
+    `workflow: "summary-review"` inside a session the claim opens in the **Web Search review** pane: the person edits
+    the rationale, keeps or drops sources, and approving updates the artifact's assessment, sources, passages (ranks
+    renumbered) and summary. The full JSON artifact is stored by `responseId` for the content tool.
+  - **Summary workflows**: search takes `workflow: "auto-summary"` or `"summary-review"`: a model-written summary added
+    above the numbered results — Gemini (API key or Google ADC), else OpenAI (API key), else a deterministic snippet
+    summary with a note saying why. Inside a session both open the **Web Search review** side pane (and a "Review
+    search" button in the session header) while the tool call waits — `summary-review` always, `auto-summary` while
+    Settings → **Review auto-summary results** is on (the default). The person edits the summary, keeps or drops
+    sources, adds searches (with a provider picker), regenerates the summary from the selected results, then approves
+    (the agent gets the reviewed summary and selected sources) or cancels (the agent gets the unreviewed summary); the
+    review times out after 15 minutes. The pane also lists the session's last 20 past reviews, kept in the plugin's
+    server store across restarts.
   - The kind's own tools for agents, under its `manage` switch: `make`, `config`, `switch` and `configure`. API keys
     are not among them: people set those in Settings.
 - **Settings → Web Search** (configuration kind `xmbshwll.web-search.tools`):
@@ -49,6 +53,8 @@ GitHub, YouTube), gather cited evidence for a claim, and keep API keys in Pi's s
   - **SearXNG instance URL**: optional; a SearXNG instance answering its JSON API, tried first by `Auto`.
   - **Characters shown per page**: how much text each answer shows at once (10,000, 30,000 or 60,000 by default
     30,000); the rest stays in the stored response for the content tool.
+  - **Review auto-summary results**: on by default; `auto-summary` opens the review pane just like `summary-review`.
+    Off returns the summary immediately.
   - **API keys and tokens**: one masked field per provider, saved in Pi's secret vault (`pi.secrets`) under the thing;
     only server code reads them for one request and state, logs and answers carry only which secrets exist. A secret
     that can no longer be unlocked counts as absent. Fields: Exa, Brave Search, Tavily, Perplexity, Jina, Firecrawl,
@@ -139,16 +145,9 @@ come from the session's own model providers (`SessionModels` + the public `Model
 stored or copied. The port to Pi Roam puts network work on the server facet, secrets in `pi.secrets`, the tools behind
 code mode with switches and a Settings part, and everything bundleable into one repository.
 
-Not yet carried in 0.2.0:
-
-- **Automatic review for `auto-summary`** — only `workflow: "summary-review"` opens the Web Search review pane;
-  `auto-summary` returns its summary directly.
-- **Persisted review history** — a curator draft lives for the current review only; past reviews are not kept after
-  they are cleared or the server restarts.
-- **Reviewing `source_check` claims in the pane** — `source_check` returns its research artifact directly; the review
-  pane handles search summaries only.
-- **Pi sign-ins outside sessions** — the OpenAI Codex and Kimi Code providers work only inside Pi Roam sessions whose
-  agents may use those model providers; the standalone MCP server has no Pi sign-ins, so use API keys there.
+Not yet carried in 0.3.0: **Pi sign-ins outside sessions** — the OpenAI Codex and Kimi Code providers work only inside
+Pi Roam sessions whose agents may use those model providers; the standalone MCP server has no Pi sign-ins, so use API
+keys there.
 
 ## MCP server for other agents
 
@@ -180,7 +179,7 @@ On the Plugins page: **Add plugin**, paste the source, **Look up**, **Install**.
 Web Search** to choose a provider or add an API key (none is needed for a first search: Exa's free endpoint and
 DuckDuckGo work without an account). The plugin declares `pi.harness` and `pi.secrets` as required.
 
-Updating from 0.1.0: the plugin's stored settings and secrets migrate themselves; no step is needed.
+Updating from 0.1.0 or 0.2.0: the plugin's stored settings and secrets migrate themselves; no step is needed.
 
 ## For agents
 

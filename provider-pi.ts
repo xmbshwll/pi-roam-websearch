@@ -7,26 +7,22 @@ import { randomUUID } from "node:crypto";
 import { netFetch } from "./net.ts";
 import {
 	domainFilters,
+	errorMessage,
 	isRecord,
 	matchesDomainFilters,
+	recencyPhrase,
 	redact,
 	type SearchOptions,
 	type SearchResponse,
 	type SearchResult,
 	withTimeout,
 } from "./provider-kit.ts";
-import { parseResponsesSearch } from "./provider-openai.ts";
+import { parseResponsesSearch, responsesWebSearchTool } from "./provider-openai.ts";
 
 const CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";
 const KIMI_SEARCH_URL = "https://api.kimi.com/coding/v1/search";
 const CODEX_TIMEOUT_MS = 90_000;
 const KIMI_TIMEOUT_MS = 30_000;
-const RECENCY_LABELS: Record<string, string> = {
-	day: "the past 24 hours",
-	week: "the past week",
-	month: "the past month",
-	year: "the past year",
-};
 const TERMINAL_RESPONSE_EVENTS = new Set([
 	"response.failed",
 	"response.incomplete",
@@ -45,12 +41,13 @@ export type PiSearchCredential = {
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
 	const parts = token.split(".");
-	if (parts.length !== 3 || !parts[1]) return null;
+	const payloadPart = parts[1];
+	if (parts.length !== 3 || !payloadPart) return null;
 	try {
-		const padded = parts[1]
+		const padded = payloadPart
 			.replace(/-/g, "+")
 			.replace(/_/g, "/")
-			.padEnd(Math.ceil(parts[1].length / 4) * 4, "=");
+			.padEnd(Math.ceil(payloadPart.length / 4) * 4, "=");
 		const parsed = JSON.parse(Buffer.from(padded, "base64").toString("utf8")) as unknown;
 		return isRecord(parsed) ? parsed : null;
 	} catch {
@@ -74,24 +71,12 @@ function codexInstruction(options: SearchOptions): string {
 		"Cite your sources inline.",
 		`Today's date is ${new Date().toISOString().slice(0, 10)} (UTC).`,
 	];
-	if (options.recencyFilter) lines.push(`Prefer sources from ${RECENCY_LABELS[options.recencyFilter]}.`);
+	if (options.recencyFilter) lines.push(`Prefer sources from ${recencyPhrase(options.recencyFilter)}.`);
 	lines.push(`Prefer around ${Math.min(options.numResults, 20)} distinct sources.`);
 	const filters = domainFilters(options.domainFilter);
 	if (filters.allowed.length > 0) lines.push(`Only use sources from: ${filters.allowed.join(", ")}.`);
 	if (filters.blocked.length > 0) lines.push(`Do not use sources from: ${filters.blocked.join(", ")}.`);
 	return lines.join(" ");
-}
-
-function webSearchTool(options: SearchOptions): Record<string, unknown> {
-	const filters = domainFilters(options.domainFilter);
-	if (filters.allowed.length === 0 && filters.blocked.length === 0) return { type: "web_search" };
-	return {
-		type: "web_search",
-		filters: {
-			...(filters.allowed.length > 0 ? { allowed_domains: filters.allowed } : {}),
-			...(filters.blocked.length > 0 ? { blocked_domains: filters.blocked } : {}),
-		},
-	};
 }
 
 function isWebSearchCall(value: unknown): boolean {
@@ -117,7 +102,7 @@ export function codexSearchBody(query: string, options: SearchOptions, model: st
 		model,
 		instructions: codexInstruction(options),
 		input: [{ role: "user", content: [{ type: "input_text", text: query }] }],
-		tools: [webSearchTool(options)],
+		tools: [responsesWebSearchTool(options)],
 		include: ["web_search_call.action.sources"],
 		store: false,
 		stream: true,
@@ -137,7 +122,7 @@ function parseCodexJson(text: string): CodexPayload {
 	try {
 		parsed = JSON.parse(text);
 	} catch (error) {
-		throw new Error(`OpenAI Codex returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
+		throw new Error(`OpenAI Codex returned invalid JSON: ${errorMessage(error)}`);
 	}
 	let payload: Record<string, unknown>;
 	if (Array.isArray(parsed)) payload = { output: parsed };
@@ -166,7 +151,8 @@ export function parseCodexResponse(text: string): CodexPayload {
 		} catch {
 			continue;
 		}
-		if (event.type === "error") {
+		const type = stringValue(event.type);
+		if (type === "error") {
 			const error = event.error;
 			if (isRecord(error)) {
 				streamError ??= { code: error.code, type: error.type, message: error.message };
@@ -175,12 +161,12 @@ export function parseCodexResponse(text: string): CodexPayload {
 				streamError ??= { code: event.code, message };
 			}
 		}
-		if (typeof event.type === "string" && event.type.startsWith("response.web_search_call")) webSearchCallSeen = true;
-		if (event.type === "response.output_item.done" && event.item !== undefined) {
+		if (type?.startsWith("response.web_search_call")) webSearchCallSeen = true;
+		if (type === "response.output_item.done" && event.item !== undefined) {
 			outputItems.push(event.item);
 			if (isWebSearchCall(event.item)) webSearchCallSeen = true;
 		}
-		if (typeof event.type === "string" && TERMINAL_RESPONSE_EVENTS.has(event.type) && isRecord(event.response)) {
+		if (type !== undefined && TERMINAL_RESPONSE_EVENTS.has(type) && isRecord(event.response)) {
 			completed = event.response;
 			if (isRecord(completed.error)) {
 				streamError ??= {
@@ -189,7 +175,7 @@ export function parseCodexResponse(text: string): CodexPayload {
 					message: completed.error.message,
 				};
 			}
-			if (event.type === "response.failed" && streamError === undefined) {
+			if (type === "response.failed" && streamError === undefined) {
 				streamError = { message: "the response stream failed with no error payload" };
 			}
 		}
@@ -288,9 +274,7 @@ export async function searchKimiCoding(
 	try {
 		parsed = await response.json();
 	} catch (error) {
-		throw new Error(
-			`Kimi Code search API returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-		);
+		throw new Error(`Kimi Code search API returned invalid JSON: ${errorMessage(error)}`);
 	}
 	return { results: parseKimiResults(parsed, options) };
 }

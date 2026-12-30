@@ -1,13 +1,14 @@
 // The curator's server-side contracts: a local store per session (shared by the waiting tool call and the remote view)
 // and the remote session view's admission. Data only; `curator.ts` serves them.
 
-import { int, method, nul, obj, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, int, keyed, method, nul, obj, SessionId, str, union } from "@earendil-works/pi-roam/v1";
 import {
 	CuratorAddSearchArgs,
 	CuratorBeginArgs,
 	CuratorDraft,
 	CuratorFinishQueryArgs,
 	CuratorFinishRegenerateArgs,
+	CuratorHistoryEntry,
 	CuratorSetSelectedArgs,
 	CuratorSetSummaryArgs,
 	CuratorSnapshot,
@@ -49,5 +50,27 @@ export const CuratorStore = webSearchPlugin.local("curator-store", {
 		dismiss: method(obj({}), nul()),
 		/** Waits until the store changes past `since`, answering the new revision (rejects when the context ends). */
 		waitChange: method(obj({ since: int({ min: 0 }) }), int()),
+	},
+});
+
+const CuratorHistorySchema = obj({ entries: arr(CuratorHistoryEntry) });
+
+/** The content of one session's persisted review history, keyed by session id. */
+export const CuratorHistoryDoc = webSearchPlugin.document("curator-history", {
+	schema: CuratorHistorySchema,
+	version: 1,
+	keyed: true,
+	persist: true,
+	initial: () => ({ entries: [] }),
+	checkpointWhen: () => true,
+});
+
+/** The shared, persisted curator history store: one document per session, 20 most recent reviews kept. */
+export const CuratorHistoryStore = webSearchPlugin.local("curator-history-store", {
+	version: 1,
+	params: {},
+	members: {
+		history: keyed(CuratorHistorySchema),
+		append: method(obj({ session: SessionId, entry: CuratorHistoryEntry }), nul()),
 	},
 });

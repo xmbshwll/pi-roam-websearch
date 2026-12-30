@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
 	allow,
 	awaitWithContext,
+	type Context,
 	type Ctx,
 	constant,
 	deny,
@@ -17,9 +18,10 @@ import {
 	type Reference,
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
-import { CuratorStore } from "./contract.server.ts";
+import { CuratorHistoryDoc, CuratorHistoryStore, CuratorStore } from "./contract.server.ts";
 import type {
 	CuratorDraft,
+	CuratorHistoryEntry,
 	CuratorQuery,
 	CuratorQueryInput,
 	CuratorResult,
@@ -33,6 +35,8 @@ import { errorMessage } from "./provider-kit.ts";
 
 /** How long a summary-review waits for the person before it ends as expired. */
 export const CURATOR_TIMEOUT_MS = 15 * 60_000;
+/** Past reviews kept per session. */
+export const CURATOR_HISTORY_MAX = 20;
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,6 +57,14 @@ function queryOptional(provider?: string, answer?: string, error?: string) {
 
 function resultInputs(results: readonly SearchHit[]): CuratorResultInput[] {
 	return results.map((result) => ({ title: result.title, url: result.url, snippet: result.snippet }));
+}
+
+/** Who wrote a summary and why a model was not used, only where set. */
+function summaryFields(summaryBy?: SummaryBy, summaryNote?: string) {
+	return {
+		...(summaryBy === undefined ? {} : { summaryBy }),
+		...(summaryNote === undefined ? {} : { summaryNote }),
+	};
 }
 
 /** One search answer's optional fields and results, for a new draft's query input or a finished query. */
@@ -80,9 +92,30 @@ function updateQuery(
 	return { ...draft, queries: draft.queries.map((query) => (query.id === queryId ? change(query) : query)) };
 }
 
+/** Serves the persisted per-session review history store on `host`. */
+function serveCuratorHistory(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(CuratorHistoryStore, (_params, self) => {
+		const history = self.document(CuratorHistoryDoc);
+		return {
+			history,
+			append: async ({ session, entry }, ctx) => {
+				await history.change(
+					session,
+					(doc) => {
+						doc.entries = [entry, ...doc.entries].slice(0, CURATOR_HISTORY_MAX);
+					},
+					ctx,
+				);
+				return null;
+			},
+		};
+	});
+}
+
 /** Serves the shared per-session curator store on `host`. */
 function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
-	host.serve(CuratorStore, (_params, self) => {
+	host.serve(CuratorStore, ({ session }, self) => {
+		const history = self.get(CuratorHistoryStore, {});
 		const state = self.writable<CuratorDraft | null>(null);
 		const draft = self.derive([state], ([value]) => value);
 		let current: CuratorDraft | null = null;
@@ -101,9 +134,25 @@ function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (current === null || current.status !== "review") throw reviewError();
 			return current;
 		};
-		const finishReview = (status: "cancelled" | "expired"): null => {
+		const record = async (draft: CuratorDraft, ctx: Context): Promise<void> => {
+			if (draft.status === "review") return;
+			const entry: CuratorHistoryEntry = {
+				id: draft.id,
+				createdAt: draft.createdAt,
+				finishedAt: draft.outcomeAt ?? Date.now(),
+				status: draft.status,
+				queries: draft.queries,
+				summary: draft.summary,
+				...summaryFields(draft.summaryBy, draft.summaryNote),
+				summaryEdited: draft.summaryEdited,
+			};
+			await history.append({ session, entry }, ctx);
+		};
+		const finishReview = async (status: "cancelled" | "expired", ctx: Context): Promise<null> => {
 			const value = requireReview();
-			commit({ ...value, status, regenerateRequested: false, outcomeAt: Date.now() });
+			const next: CuratorDraft = { ...value, status, regenerateRequested: false, outcomeAt: Date.now() };
+			commit(next);
+			await record(next, ctx);
 			return null;
 		};
 		const impl: Implementation<typeof CuratorStore> = {
@@ -124,8 +173,7 @@ function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
 					status: "review",
 					queries,
 					summary: args.summary,
-					...(args.summaryBy === undefined ? {} : { summaryBy: args.summaryBy }),
-					...(args.summaryNote === undefined ? {} : { summaryNote: args.summaryNote }),
+					...summaryFields(args.summaryBy, args.summaryNote),
 					summaryEdited: false,
 					regenerateRequested: false,
 				};
@@ -203,25 +251,28 @@ function serveCuratorStore(host: FacetHost<PiRoamPrincipal>): void {
 				commit(next);
 				return null;
 			},
-			submit: async ({ summary }) => {
+			submit: async ({ summary }, ctx) => {
 				const value = requireReview();
 				const text = summary ?? value.summary;
-				commit({
+				const next: CuratorDraft = {
 					...value,
 					status: "submitted",
 					summary: text,
 					summaryEdited: value.summaryEdited || text !== value.summary,
 					regenerateRequested: false,
 					outcomeAt: Date.now(),
-				});
+				};
+				commit(next);
+				await record(next, ctx);
 				return null;
 			},
-			cancel: async () => finishReview("cancelled"),
-			expire: async () => finishReview("expired"),
+			cancel: async (_args, ctx) => finishReview("cancelled", ctx),
+			expire: async (_args, ctx) => finishReview("expired", ctx),
 			dismiss: async () => {
-				if (current !== null && current.status === "review")
-					throw invalid("args", "web-search: the review is still waiting");
-				if (current !== null) commit(null);
+				if (current !== null) {
+					if (current.status === "review") throw invalid("args", "web-search: the review is still waiting");
+					commit(null);
+				}
 				return null;
 			},
 			waitChange: async ({ since }, ctx) => {
@@ -248,8 +299,11 @@ function serveCuratorSession(host: FacetHost<PiRoamPrincipal>): void {
 		CuratorSession,
 		({ session }, _principal, _admitted, self) => {
 			const store = self.get(CuratorStore, { session });
+			const historyStore = self.get(CuratorHistoryStore, {});
+			const history = self.derive([historyStore.history.at(session)], ([doc]) => doc.entries);
 			return {
 				draft: store.draft,
+				history,
 				addSearch: (args, ctx) => store.addSearch(args, ctx),
 				setSelected: (args, ctx) => store.setSelected(args, ctx),
 				setSummary: (args, ctx) => store.setSummary(args, ctx),
@@ -280,6 +334,7 @@ function serveCuratorSession(host: FacetHost<PiRoamPrincipal>): void {
 
 /** Serves the curator store and its per-session remote view on `host`. */
 export function serveCurator(host: FacetHost<PiRoamPrincipal>): void {
+	serveCuratorHistory(host);
 	serveCuratorStore(host);
 	serveCuratorSession(host);
 }
@@ -347,11 +402,7 @@ async function regenerateDraft(
 		regenerated = { summary: draft.summary, note: `Regenerating the summary failed: ${errorMessage(error)}` };
 	}
 	await store.finishRegenerate(
-		{
-			summary: regenerated.summary,
-			...(regenerated.summaryBy === undefined ? {} : { summaryBy: regenerated.summaryBy }),
-			...(regenerated.note === undefined ? {} : { summaryNote: regenerated.note }),
-		},
+		{ summary: regenerated.summary, ...summaryFields(regenerated.summaryBy, regenerated.note) },
 		ctx,
 	);
 }
@@ -370,8 +421,7 @@ export async function runCuratorReview(
 		{
 			queries: deps.initialQueries.map(queryInput),
 			summary: deps.summary,
-			...(deps.summaryBy === undefined ? {} : { summaryBy: deps.summaryBy }),
-			...(deps.summaryNote === undefined ? {} : { summaryNote: deps.summaryNote }),
+			...summaryFields(deps.summaryBy, deps.summaryNote),
 			expiresAt: deps.expiresAt ?? now() + CURATOR_TIMEOUT_MS,
 		},
 		ctx,
@@ -405,18 +455,17 @@ export async function runCuratorReview(
 	const base: CuratorReviewOutcome = {
 		queries: deps.initialQueries.map((answer) => ({ ...answer, results: [...answer.results] })),
 		summary: deps.summary,
-		...(deps.summaryBy === undefined ? {} : { summaryBy: deps.summaryBy }),
-		...(deps.summaryNote === undefined ? {} : { summaryNote: deps.summaryNote }),
+		...summaryFields(deps.summaryBy, deps.summaryNote),
 		review: "cancelled",
 	};
 	if (final === null || final.status === "review") return base;
-	if (final.status !== "submitted") return { ...base, review: final.status === "expired" ? "expired" : "cancelled" };
+	if (final.status === "expired") return { ...base, review: "expired" };
+	if (final.status === "cancelled") return base;
 	const summaryBy = final.summaryBy ?? deps.summaryBy;
 	return {
 		queries: selectedAnswers(final.queries),
 		summary: final.summary,
-		...(summaryBy === undefined ? {} : { summaryBy }),
-		...(final.summaryNote === undefined ? {} : { summaryNote: final.summaryNote }),
+		...summaryFields(summaryBy, final.summaryNote),
 		review: "approved",
 		...(final.summaryEdited ? { reviewEdited: true } : {}),
 	};

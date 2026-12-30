@@ -36,19 +36,14 @@ export default defineFacet((_host, self) => {
 	// The runner the tools share: always the `use` reference of the thing in effect now, so tools built for an earlier
 	// part call reach the current thing.
 	let current: SearchRunner | undefined;
+	const currentRunner = (): SearchRunner => {
+		if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
+		return current;
+	};
 	const runner: SearchRunner = {
-		search: (args, context) => {
-			if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
-			return current.search(args, context);
-		},
-		fetch: (args, context) => {
-			if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
-			return current.fetch(args, context);
-		},
-		sourceCheck: (args, context) => {
-			if (current === undefined) throw forbidden("web-search: the web search tools are no longer given here");
-			return current.sourceCheck(args, context);
-		},
+		search: (args, context) => currentRunner().search(args, context),
+		fetch: (args, context) => currentRunner().fetch(args, context),
+		sourceCheck: (args, context) => currentRunner().sourceCheck(args, context),
 	};
 
 	// The tools made for one inline limit, kept so a part called again with an unchanged limit installs nothing new.

@@ -103,6 +103,16 @@ function exaItemSnippet(item: ExaItem): string {
 	return "";
 }
 
+function exaResults(items: readonly (ExaItem | null | undefined)[], numResults: number): SearchResult[] {
+	const results: SearchResult[] = [];
+	for (let index = 0; index < items.length && results.length < numResults; index++) {
+		const item = items[index];
+		if (!item?.url) continue;
+		results.push({ title: titleOf(item, index), url: item.url, snippet: exaItemSnippet(item) });
+	}
+	return results;
+}
+
 async function searchExaApi(query: string, options: SearchOptions, apiKey: string): Promise<SearchResponse> {
 	const { data } = await fetchJson(
 		`${EXA_API_BASE_URL}/search`,
@@ -118,13 +128,7 @@ async function searchExaApi(query: string, options: SearchOptions, apiKey: strin
 		{ label: "Exa API", timeoutMs: EXA_TIMEOUT_MS, signal: options.signal, secret: apiKey },
 	);
 	const items = isRecord(data) && Array.isArray(data.results) ? (data.results as ExaItem[]) : [];
-	const results: SearchResult[] = [];
-	for (let index = 0; index < items.length && results.length < options.numResults; index++) {
-		const item = items[index];
-		if (!item?.url) continue;
-		results.push({ title: titleOf(item, index), url: item.url, snippet: exaItemSnippet(item) });
-	}
-	return { results };
+	return { results: exaResults(items, options.numResults) };
 }
 
 type McpRpcResponse = {
@@ -264,15 +268,7 @@ function parseJsonResults(text: string): ExaItem[] | null {
 
 function fromMcpText(text: string, numResults: number): SearchResponse {
 	const jsonItems = parseJsonResults(text);
-	if (jsonItems) {
-		const results: SearchResult[] = [];
-		for (let index = 0; index < jsonItems.length && results.length < numResults; index++) {
-			const item = jsonItems[index];
-			if (!item?.url) continue;
-			results.push({ title: titleOf(item, index), url: item.url, snippet: exaItemSnippet(item) });
-		}
-		return { results };
-	}
+	if (jsonItems) return { results: exaResults(jsonItems, numResults) };
 	const parsed = parseMcpResults(text);
 	if (!parsed) throw new Error(`Exa search returned no parseable results: ${text.trim().slice(0, 200)}`);
 	return {

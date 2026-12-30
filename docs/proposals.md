@@ -1,6 +1,6 @@
 # Proposals: Pi sign-in auth and the curator window
 
-Both pi-web-access features are now implemented in **0.2.0**: the first without a core change (the plugin reaches
+Both pi-web-access features are now implemented (**0.2.0**, with the curator workflows completed in **0.3.0**): the first without a core change (the plugin reaches
 the session's providers through the public `SessionModels` contract and `thingAs(ModelProvider)`, then calls the
 interface's `authorize`); the curator window as a per-session `CuratorStore` behind a `CuratorSession` remote view, a
 `SessionParts` side pane with a header button, and the waiting `summary-review` loop. The designs below stay as the
@@ -97,14 +97,14 @@ remote contract (a read-only `ProviderAuth.ofType({ providerType })`) or the pro
 - Tests: stub the server-side `authorizeType` (or run against a test model provider); assert request headers/body for
   both providers against the fetch stub, JWT account-id extraction, SSE parsing, and error mapping; no network.
 
-## 2. Curator window in the Roam UI (implemented in 0.2.0)
+## 2. Curator window in the Roam UI (implemented in 0.2.0, completed in 0.3.0)
 
 *Implementation note: the draft lives in a per-session `CuratorStore` local object, viewed through the remote
 `CuratorSession` (admitted from `SessionAccess`). The pane is the `CuratorPane` side entry in `SessionParts` plus a
 session header button; `summary-review` waits in `runCuratorReview`, which runs the person's added searches and
-summary re-regeneration through the same settings and keys. Approve, Cancel, timeout, add search, source selection and
-summary regeneration are carried; automatic review for `auto-summary`, persisted draft history and `source_check`
-review remain for later phases.*
+summary re-regeneration through the same settings and keys. Approve, Cancel, timeout, add search, source selection,
+summary regeneration, automatic review for `auto-summary` (the `reviewSummaries` setting), persisted per-session history
+and `source_check` claim review (`workflow: "summary-review"`) are carried.*
 
 ### What the curator does in pi-web-access
 

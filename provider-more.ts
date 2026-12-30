@@ -1,11 +1,15 @@
-// Eleven more search providers, each a small REST call with its API key from Settings: Mistral, DeepSeek, Ollama,
-// Kagi, Bocha, Valyu, You.com, Linkup, Parallel, AnySearch and Keenable (Keenable also has a keyless public endpoint).
-// Their request shapes and mappings follow pi-web-access's provider modules (MIT, (c) Nico Bailon).
+// More search providers, each a small REST call with its API key from Settings: Mistral, DeepSeek, Ollama, Kagi,
+// Bocha, Valyu, You.com, Linkup, Parallel, AnySearch, Keenable (which also has a keyless public endpoint), Ceramic,
+// TinyFish, Searchinfinity and Querit. Their request shapes and mappings follow pi-web-access's provider modules
+// (MIT, (c) Nico Bailon).
 
 import {
+	clip,
 	domainFilters,
 	fetchJson,
+	httpUrl,
 	isRecord,
+	mapResultEntries,
 	matchesDomainFilters,
 	type RecencyFilter,
 	recencyCutoff,
@@ -15,11 +19,6 @@ import {
 	withSiteTerms,
 } from "./provider-kit.ts";
 
-/** Clamps a string's whitespace and length. */
-function clip(value: unknown, max = 600): string {
-	return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-}
-
 function firstString(...values: unknown[]): string {
 	for (const value of values) {
 		if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -27,31 +26,8 @@ function firstString(...values: unknown[]): string {
 	return "";
 }
 
-function httpUrl(value: unknown): string {
-	if (typeof value !== "string") return "";
-	const trimmed = value.trim();
-	return /^https?:\/\//i.test(trimmed) ? trimmed : "";
-}
-
-/** Maps record-like API entries to results, keeping only http(s) URLs the domain filters admit. */
-function mapEntries(
-	entries: readonly unknown[],
-	options: SearchOptions,
-	pick: (entry: Record<string, unknown>) => { title?: unknown; url?: unknown; snippet?: unknown },
-): SearchResult[] {
-	const filters = domainFilters(options.domainFilter);
-	const results: SearchResult[] = [];
-	const seen = new Set<string>();
-	for (const raw of entries) {
-		if (!isRecord(raw)) continue;
-		const item = pick(raw);
-		const url = httpUrl(item.url);
-		if (url === "" || seen.has(url) || !matchesDomainFilters(url, filters)) continue;
-		seen.add(url);
-		results.push({ title: clip(item.title, 300) || url, url, snippet: clip(item.snippet, 800) });
-		if (results.length >= options.numResults) break;
-	}
-	return results;
+function cutoffDate(filter: RecencyFilter): string {
+	return new Date(recencyCutoff(filter)).toISOString().slice(0, 10);
 }
 
 // --- Mistral ---------------------------------------------------------------------------------------------------------
@@ -139,7 +115,7 @@ export async function searchDeepSeek(query: string, options: SearchOptions, apiK
 		{ label: "DeepSeek", signal: options.signal, secret: apiKey },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("DeepSeek returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: firstString(entry.summary, entry.snippet),
@@ -163,7 +139,7 @@ export async function searchOllama(query: string, options: SearchOptions, apiKey
 		{ label: "Ollama", signal: options.signal, secret: apiKey },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("Ollama returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.content,
@@ -204,7 +180,7 @@ export async function searchKagi(query: string, options: SearchOptions, apiKey: 
 	};
 	if (isRecord(data.data)) collect(data.data.search);
 	if (items.length === 0) collect(data.data);
-	const results = mapEntries(items, options, (entry) => ({
+	const results = mapResultEntries(items, options, (entry) => ({
 		title: firstString(entry.title, entry.name),
 		url: firstString(entry.url, entry.href, entry.link),
 		snippet: firstString(entry.snippet, entry.description, entry.summary, entry.content, entry.markdown, entry.text),
@@ -244,7 +220,7 @@ export async function searchBocha(query: string, options: SearchOptions, apiKey:
 	}
 	const pages = isRecord(data.data) && isRecord(data.data.webPages) ? data.data.webPages : undefined;
 	const items = pages !== undefined && Array.isArray(pages.value) ? pages.value : [];
-	const results = mapEntries(items, options, (entry) => ({
+	const results = mapResultEntries(items, options, (entry) => ({
 		title: firstString(entry.title, entry.name),
 		url: firstString(entry.url, entry.link, entry.href),
 		snippet: firstString(entry.summary, entry.snippet, entry.description, entry.content),
@@ -269,9 +245,7 @@ export async function searchValyu(query: string, options: SearchOptions, apiKey:
 				max_num_results: options.numResults,
 				...(filters.allowed.length > 0 ? { included_sources: filters.allowed } : {}),
 				...(filters.blocked.length > 0 ? { excluded_sources: filters.blocked } : {}),
-				...(options.recencyFilter
-					? { start_date: new Date(recencyCutoff(options.recencyFilter)).toISOString().slice(0, 10) }
-					: {}),
+				...(options.recencyFilter ? { start_date: cutoffDate(options.recencyFilter) } : {}),
 			}),
 		},
 		{ label: "Valyu", signal: options.signal, secret: apiKey },
@@ -279,7 +253,7 @@ export async function searchValyu(query: string, options: SearchOptions, apiKey:
 	if (!isRecord(data)) throw new Error("Valyu returned an unexpected response");
 	if (data.success !== true) throw new Error("Valyu reported the search was not successful");
 	const items = Array.isArray(data.results) ? data.results : [];
-	const results = mapEntries(items, options, (entry) => ({
+	const results = mapResultEntries(items, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: firstString(entry.content, entry.description),
@@ -312,7 +286,7 @@ export async function searchYou(query: string, options: SearchOptions, apiKey: s
 	const web =
 		isRecord(data) && isRecord(data.results) && Array.isArray(data.results.web) ? data.results.web : undefined;
 	if (web === undefined) throw new Error("You.com returned an unexpected response");
-	const results = mapEntries(web, options, (entry) => ({
+	const results = mapResultEntries(web, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: firstString(entry.description, Array.isArray(entry.snippets) ? entry.snippets[0] : undefined),
@@ -337,9 +311,7 @@ export async function searchLinkup(query: string, options: SearchOptions, apiKey
 				depth: "standard",
 				outputType: "searchResults",
 				maxResults: options.numResults,
-				...(options.recencyFilter
-					? { fromDate: new Date(recencyCutoff(options.recencyFilter)).toISOString().slice(0, 10) }
-					: {}),
+				...(options.recencyFilter ? { fromDate: cutoffDate(options.recencyFilter) } : {}),
 				...(filters.allowed.length > 0 ? { includeDomains: filters.allowed } : {}),
 				...(filters.blocked.length > 0 ? { excludeDomains: filters.blocked } : {}),
 			}),
@@ -347,7 +319,7 @@ export async function searchLinkup(query: string, options: SearchOptions, apiKey
 		{ label: "Linkup", signal: options.signal, secret: apiKey },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("Linkup returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.name,
 		url: entry.url,
 		snippet: entry.content,
@@ -365,9 +337,7 @@ export async function searchParallel(query: string, options: SearchOptions, apiK
 	const sourcePolicy = {
 		...(filters.allowed.length > 0 ? { include_domains: filters.allowed } : {}),
 		...(filters.blocked.length > 0 ? { exclude_domains: filters.blocked } : {}),
-		...(options.recencyFilter
-			? { after_date: new Date(recencyCutoff(options.recencyFilter)).toISOString().slice(0, 10) }
-			: {}),
+		...(options.recencyFilter ? { after_date: cutoffDate(options.recencyFilter) } : {}),
 	};
 	const { data } = await fetchJson(
 		PARALLEL_SEARCH_URL,
@@ -386,7 +356,7 @@ export async function searchParallel(query: string, options: SearchOptions, apiK
 		{ label: "Parallel", signal: options.signal, secret: apiKey },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("Parallel returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: Array.isArray(entry.excerpts) ? entry.excerpts.filter((x) => typeof x === "string").join(" ") : "",
@@ -418,7 +388,7 @@ export async function searchAnySearch(
 		{ label: "AnySearch", signal: options.signal, ...(apiKey === undefined ? {} : { secret: apiKey }) },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("AnySearch returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.snippet,
@@ -454,15 +424,13 @@ export async function searchKeenable(
 				max_results: hasClauses ? Math.min(20, options.numResults + 5) : options.numResults,
 				snippet_max_length: 500,
 				...(filters.allowed.length === 1 ? { site: filters.allowed[0] } : {}),
-				...(options.recencyFilter
-					? { published_after: new Date(recencyCutoff(options.recencyFilter)).toISOString().slice(0, 10) }
-					: {}),
+				...(options.recencyFilter ? { published_after: cutoffDate(options.recencyFilter) } : {}),
 			}),
 		},
 		{ label: "Keenable", signal: options.signal, ...(apiKey === undefined ? {} : { secret: apiKey }) },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("Keenable returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: firstString(entry.snippet, entry.description),
@@ -494,7 +462,7 @@ export async function searchCeramic(query: string, options: SearchOptions, apiKe
 	const result = isRecord(data) && isRecord(data.result) ? data.result : undefined;
 	if (result === undefined || !Array.isArray(result.results))
 		throw new Error("Ceramic returned an unexpected response");
-	const results = mapEntries(result.results, options, (entry) => ({
+	const results = mapResultEntries(result.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.description,
@@ -525,7 +493,7 @@ export async function searchTinyFish(query: string, options: SearchOptions, apiK
 		{ label: "TinyFish", signal: options.signal, secret: apiKey },
 	);
 	if (!isRecord(data) || !Array.isArray(data.results)) throw new Error("TinyFish returned an unexpected response");
-	const results = mapEntries(data.results, options, (entry) => ({
+	const results = mapResultEntries(data.results, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.snippet,
@@ -576,7 +544,7 @@ export async function searchSearchinfinity(
 	}
 	const web = isRecord(data.Result) && Array.isArray(data.Result.WebResults) ? data.Result.WebResults : undefined;
 	if (web === undefined) throw new Error("Searchinfinity returned an unexpected response");
-	const results = mapEntries(web, options, (entry) => ({
+	const results = mapResultEntries(web, options, (entry) => ({
 		title: entry.Title,
 		url: entry.Url,
 		snippet: firstString(entry.Summary, entry.Snippet),
@@ -616,7 +584,7 @@ export async function searchQuerit(query: string, options: SearchOptions, apiKey
 	const items =
 		isRecord(data) && isRecord(data.results) && Array.isArray(data.results.result) ? data.results.result : undefined;
 	if (items === undefined) throw new Error("Querit returned an unexpected response");
-	const results = mapEntries(items, options, (entry) => ({
+	const results = mapResultEntries(items, options, (entry) => ({
 		title: entry.title,
 		url: entry.url,
 		snippet: entry.snippet,

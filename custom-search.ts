@@ -6,6 +6,7 @@
 
 import {
 	domainFilters,
+	errorMessage,
 	fetchJson,
 	isRecord,
 	matchesDomainFilters,
@@ -13,6 +14,7 @@ import {
 	type SearchResponse,
 	type SearchResult,
 } from "./provider-kit.ts";
+import { PROVIDER_CHOICES } from "./provider-meta.ts";
 
 /** One custom provider's configuration. */
 export type CustomSearchConfig = {
@@ -50,39 +52,10 @@ export function parseCustomSearchConfigs(text: string): Record<string, CustomSea
 	try {
 		parsed = JSON.parse(trimmed);
 	} catch (err) {
-		throw new Error(`customSearchProviders is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+		throw new Error(`customSearchProviders is not valid JSON: ${errorMessage(err)}`);
 	}
 	if (!isRecord(parsed)) throw new Error("customSearchProviders must be a JSON object of name → provider");
-	const reserved = new Set([
-		"auto",
-		"all",
-		"exa",
-		"brave",
-		"tavily",
-		"searxng",
-		"perplexity",
-		"jina",
-		"firecrawl",
-		"duckduckgo",
-		"openai",
-		"gemini",
-		"xai",
-		"mistral",
-		"deepseek",
-		"ollama",
-		"kagi",
-		"bocha",
-		"valyu",
-		"you",
-		"linkup",
-		"parallel",
-		"anysearch",
-		"keenable",
-		"ceramic",
-		"tinyfish",
-		"searchinfinity",
-		"querit",
-	]);
+	const reserved = new Set<string>(["all", ...PROVIDER_CHOICES]);
 	const out: Record<string, CustomSearchConfig> = {};
 	for (const [name, raw] of Object.entries(parsed)) {
 		if (reserved.has(name)) throw new Error(`customSearchProviders: "${name}" is a built-in provider's name`);

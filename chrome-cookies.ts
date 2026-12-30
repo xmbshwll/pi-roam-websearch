@@ -108,6 +108,30 @@ const COOKIE_NAMES = new Set([
 ]);
 const REQUIRED_COOKIES = ["__Secure-1PSID", "__Secure-1PSIDTS"];
 
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function defaultProfileFirst(a: string, b: string): number {
+	if (a === "Default" && b !== "Default") return -1;
+	if (b === "Default" && a !== "Default") return 1;
+	return a.localeCompare(b);
+}
+
+/** Runs a helper command quietly and returns its trimmed stdout, or `null` when it fails or prints nothing. */
+function runQuiet(command: string, args: readonly string[], timeout: number): string | null {
+	try {
+		const output = execFileSync(command, args, {
+			timeout,
+			encoding: "utf-8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		return output === "" ? null : output;
+	} catch {
+		return null;
+	}
+}
+
 function browsers(): BrowserConfig[] {
 	if (process.platform === "darwin") return MACOS_BROWSERS;
 	if (process.platform === "linux") return LINUX_BROWSERS;
@@ -150,7 +174,7 @@ function listProfiles(basePath: string): string[] {
 				}
 				return existsSync(join(full, "Cookies")) || existsSync(join(full, "Network", "Cookies"));
 			})
-			.sort((a, b) => (a === "Default" ? -1 : b === "Default" ? 1 : a.localeCompare(b)));
+			.sort(defaultProfileFirst);
 	} catch {
 		return [];
 	}
@@ -174,33 +198,16 @@ function basePathOf(config: BrowserConfig, home: string): string {
 function readPassword(config: BrowserConfig): string | null {
 	if (process.platform === "darwin") {
 		if (config.keychainService === undefined || config.keychainAccount === undefined) return null;
-		try {
-			const output = execFileSync(
-				"security",
-				["find-generic-password", "-w", "-s", config.keychainService, "-a", config.keychainAccount],
-				{
-					timeout: 15_000,
-					encoding: "utf-8",
-					stdio: ["ignore", "pipe", "ignore"],
-				},
-			).trim();
-			return output === "" ? null : output;
-		} catch {
-			return null;
-		}
+		return runQuiet(
+			"security",
+			["find-generic-password", "-w", "-s", config.keychainService, "-a", config.keychainAccount],
+			15_000,
+		);
 	}
 	if (process.platform === "linux") {
 		if (config.secretToolApp !== undefined) {
-			try {
-				const output = execFileSync("secret-tool", ["lookup", "application", config.secretToolApp], {
-					timeout: 10_000,
-					encoding: "utf-8",
-					stdio: ["ignore", "pipe", "ignore"],
-				}).trim();
-				if (output !== "") return output;
-			} catch {
-				// Fall back to the legacy "peanuts" password.
-			}
+			const output = runQuiet("secret-tool", ["lookup", "application", config.secretToolApp], 10_000);
+			if (output !== null) return output;
 		}
 		return "peanuts";
 	}
@@ -491,7 +498,7 @@ async function readCookiesThroughBrowser(
 	} catch (err) {
 		return {
 			ok: false,
-			error: `${config.name} browser fallback failed: ${err instanceof Error ? err.message : String(err)}`,
+			error: `${config.name} browser fallback failed: ${errorText(err)}`,
 		};
 	} finally {
 		if (child?.pid !== undefined) {
@@ -643,7 +650,7 @@ export async function getGeminiWebCookies(preference: string): Promise<CookieRea
 			try {
 				read = readCookieRows(dbPath);
 			} catch (err) {
-				lastProblem = `Could not read ${config.name}'s cookie database: ${err instanceof Error ? err.message : String(err)}`;
+				lastProblem = `Could not read ${config.name}'s cookie database: ${errorText(err)}`;
 				continue;
 			}
 			let key: Buffer | null = null;

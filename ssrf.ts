@@ -7,6 +7,10 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import net from "node:net";
 import { netFetch } from "./net.ts";
 
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 /** One resolved address; the shape `fetchRemoteUrl`'s injectable lookup answers (tests replace DNS with this). */
 export type LookupAddress = { address: string; family: number };
 
@@ -73,29 +77,24 @@ export function parseAllowRanges(entries: readonly string[]): Cidr[] {
 	for (const raw of entries) {
 		const entry = raw.trim();
 		if (entry === "") continue;
+		const invalid = (): Error => new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
 		const slash = entry.lastIndexOf("/");
 		const address = (slash >= 0 ? entry.slice(0, slash) : entry).trim();
 		const prefixText = slash >= 0 ? entry.slice(slash + 1).trim() : undefined;
-		if (prefixText !== undefined && !/^\d+$/.test(prefixText)) {
-			throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
-		}
+		if (prefixText !== undefined && !/^\d+$/.test(prefixText)) throw invalid();
 		const version = net.isIP(address);
 		if (version === 4) {
 			const bytes = parseIPv4Bytes(address);
 			const prefix = prefixText === undefined ? 32 : Number(prefixText);
-			if (bytes === null || prefix < 1 || prefix > 32) {
-				throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
-			}
+			if (bytes === null || prefix < 1 || prefix > 32) throw invalid();
 			ranges.push({ bytes, prefix });
 		} else if (version === 6) {
 			const bytes = parseIPv6Bytes(address);
 			const prefix = prefixText === undefined ? 128 : Number(prefixText);
-			if (bytes === null || prefix < 1 || prefix > 128) {
-				throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
-			}
+			if (bytes === null || prefix < 1 || prefix > 128) throw invalid();
 			ranges.push({ bytes, prefix });
 		} else {
-			throw new Error(`Invalid CIDR in ssrfAllowRanges: "${entry}"`);
+			throw invalid();
 		}
 	}
 	return ranges;
@@ -161,8 +160,7 @@ export async function validateRemoteUrl(rawUrl: string | URL, options: FetchGuar
 	try {
 		addresses = await (options.lookup ?? defaultLookup)(hostname);
 	} catch (err) {
-		const message = err instanceof Error ? err.message : String(err);
-		throw new Error(`Failed to resolve ${hostname}: ${message}`);
+		throw new Error(`Failed to resolve ${hostname}: ${errorText(err)}`);
 	}
 	if (addresses.length === 0) throw new Error(`Failed to resolve ${hostname}: no addresses returned`);
 	for (const { address } of addresses) {

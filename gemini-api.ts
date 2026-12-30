@@ -87,6 +87,15 @@ export function hasGeminiGateway(): boolean {
 	return gatewayToken !== undefined;
 }
 
+/** Whether Gemini calls can authenticate from these credentials (an API key, ADC, or a gateway token). */
+export function hasGeminiAccess(options: {
+	geminiKey?: string;
+	geminiAdc?: boolean;
+	geminiGateway?: boolean;
+}): boolean {
+	return options.geminiKey !== undefined || options.geminiAdc === true || options.geminiGateway === true;
+}
+
 /** The auth header for Gemini API requests: Cloudflare gateway token for a gateway URL, else the API key, else ADC. */
 export async function geminiAuthHeaders(
 	apiKey?: string,

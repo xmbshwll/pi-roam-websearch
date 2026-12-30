@@ -5,7 +5,7 @@
 // model-supplied value is checked here: fetch targets pass the SSRF guard (`ssrf.ts`), proxies and SSRF allow ranges
 // come from Settings, and provider JSON is only ever data.
 
-import { type Ctx, defineFacet, invalid, obj, opt, type PiRoamPrincipal, str } from "@earendil-works/pi-roam/v1";
+import { bool, type Ctx, defineFacet, invalid, obj, opt, type PiRoamPrincipal, str } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { thingAs, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { agentsHoldWork } from "@earendil-works/pi-roam/v1/server/control";
@@ -20,7 +20,6 @@ import {
 	ProviderChoice,
 	type QueryAnswer,
 	type ResearchArtifact,
-	type SearchHit,
 	type SummaryBy,
 	WEB_SEARCH_SWITCHES,
 	type WebSearchChange,
@@ -28,7 +27,7 @@ import {
 	WebSearchToolsKind,
 	type WebSearchValues,
 } from "./contract.ts";
-import { runCuratorReview, serveCurator } from "./curator.ts";
+import { type CuratorReviewOutcome, runCuratorReview, serveCurator } from "./curator.ts";
 import { type CustomSearchConfig, parseCustomSearchConfigs } from "./custom-search.ts";
 import { type FetchedPage, fetchPage } from "./extract.ts";
 import { hasAdcCredentials } from "./gemini-adc.ts";
@@ -45,14 +44,25 @@ import {
 	type SecretName,
 } from "./provider-meta.ts";
 import { normalizeSearxngUrl } from "./provider-searxng.ts";
-import { type QueryAnswer as EngineAnswer, type SearchConfig, type SearchKeys, searchQueries } from "./search.ts";
-import { buildResearchArtifact, withClaimAssessment } from "./source-check.ts";
+import {
+	type QueryAnswer as EngineAnswer,
+	type QueryOptions,
+	type SearchConfig,
+	type SearchKeys,
+	searchQueries,
+} from "./search.ts";
+import {
+	buildResearchArtifact,
+	collectEvidenceSources,
+	withClaimAssessment,
+	withReviewedArtifact,
+} from "./source-check.ts";
 import { parseAllowRanges } from "./ssrf.ts";
-import { summarizeSearch } from "./summary.ts";
+import { type SummaryOptions, summarizeSearch } from "./summary.ts";
 
 /** The stored non-secret settings: every switch on and the first values until written. */
 const WebSearchSettings = webSearchPlugin.thingValue(WebSearchToolsKind, "settings", {
-	version: 6,
+	version: 7,
 	schema: obj({
 		disabled: Disabled,
 		provider: ProviderChoice,
@@ -66,13 +76,15 @@ const WebSearchSettings = webSearchPlugin.thingValue(WebSearchToolsKind, "settin
 		customSearchProviders: str(),
 		providerBaseUrls: str(),
 		browserCookies: str(),
+		reviewSummaries: bool(),
 	}),
 	empty: { disabled: [], ...FIRST_VALUES },
 	// Version 2 added the source_check switch, 3 the last providers, 4 proxy/SSRF/endpoint/custom-provider settings,
-	// 5 provider base URLs and browser cookies, 6 the Pi sign-in providers: an older value keeps its switches and
-	// settings; fields it predates start blank, a provider no longer offered falls back to auto.
+	// 5 provider base URLs and browser cookies, 6 the Pi sign-in providers, 7 reviewSummaries: an older value keeps
+	// its switches and settings; fields it predates start blank or at their default, a provider no longer offered
+	// falls back to auto.
 	migrate: (old, from) => {
-		if (from !== 1 && from !== 2 && from !== 3 && from !== 4 && from !== 5) {
+		if (!Number.isInteger(from) || from < 1 || from > 6) {
 			throw new Error(`web-search: unsupported settings version ${from}`);
 		}
 		const record = isRecord(old) ? old : {};
@@ -106,6 +118,8 @@ const WebSearchSettings = webSearchPlugin.thingValue(WebSearchToolsKind, "settin
 			customSearchProviders: text("customSearchProviders"),
 			providerBaseUrls: text("providerBaseUrls"),
 			browserCookies: text("browserCookies"),
+			reviewSummaries:
+				typeof record.reviewSummaries === "boolean" ? record.reviewSummaries : FIRST_VALUES.reviewSummaries,
 		};
 	},
 });
@@ -149,7 +163,8 @@ const WebSearchKeys = webSearchPlugin.thingValue(WebSearchToolsKind, "keys", {
 	empty: {},
 	// Versions 2–4 added providers' keys and the GitHub token: an older value keeps the tokens it had.
 	migrate: (old, from) => {
-		if (from !== 1 && from !== 2 && from !== 3) throw new Error(`web-search: unsupported keys version ${from}`);
+		if (!Number.isInteger(from) || from < 1 || from > 3)
+			throw new Error(`web-search: unsupported keys version ${from}`);
 		const record = isRecord(old) ? old : {};
 		const out: Record<string, string> = {};
 		for (const name of SECRET_NAMES) {
@@ -183,13 +198,13 @@ function checkedSearxngUrl(value: string): string {
 function checkedEndpointUrl(value: string, label: string): string {
 	const trimmed = value.trim();
 	if (trimmed === "") return "";
-	let url: URL;
+	let url: URL | undefined;
 	try {
 		url = new URL(trimmed);
 	} catch {
-		throw invalid("args", `web-search: "${trimmed.slice(0, 120)}" is not an http(s) URL for ${label}`);
+		url = undefined;
 	}
-	if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
+	if (url === undefined || (url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
 		throw invalid("args", `web-search: "${trimmed.slice(0, 120)}" is not an http(s) URL for ${label}`);
 	}
 	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
@@ -304,6 +319,9 @@ function checkedKey(value: string): string {
 	return trimmed;
 }
 
+/** One image of a fetched page, as the contract's `FetchedPage` schema types it. */
+type ContractImage = { data: string; mimeType: string; width?: number; height?: number };
+
 /** One page of a fetch answer, as the contract's `FetchedPage` schema types it. */
 type ContractPage = {
 	url: string;
@@ -311,38 +329,34 @@ type ContractPage = {
 	content: string;
 	mimeType?: string;
 	error?: string;
-	image?: { data: string; mimeType: string; width?: number; height?: number };
-	images?: Array<{ data: string; mimeType: string; width?: number; height?: number }>;
+	image?: ContractImage;
+	images?: ContractImage[];
 };
+
+function toContractImage(image: FetchedPage["image"]): ContractImage | undefined {
+	if (image === undefined) return undefined;
+	return {
+		data: image.data,
+		mimeType: image.mimeType,
+		...(image.width === undefined || image.height === undefined ? {} : { width: image.width, height: image.height }),
+	};
+}
 
 /** Maps a fetched page to the contract's shape, leaving absent optional fields out. */
 function toContractPage(page: FetchedPage): ContractPage {
-	const out: ContractPage = { url: page.url, title: page.title, content: page.content };
-	if (page.mimeType !== undefined) out.mimeType = page.mimeType;
-	if (page.error !== undefined) out.error = page.error;
-	const imageOut = (
-		image: FetchedPage["image"],
-	): { data: string; mimeType: string; width?: number; height?: number } | undefined =>
-		image === undefined
-			? undefined
-			: {
-					data: image.data,
-					mimeType: image.mimeType,
-					...(image.width === undefined || image.height === undefined
-						? {}
-						: { width: image.width, height: image.height }),
-				};
-	const single = imageOut(page.image);
+	const out: ContractPage = {
+		url: page.url,
+		title: page.title,
+		content: page.content,
+		...(page.mimeType === undefined ? {} : { mimeType: page.mimeType }),
+		...(page.error === undefined ? {} : { error: page.error }),
+	};
+	const single = toContractImage(page.image);
 	if (single !== undefined) out.image = single;
-	if (page.images !== undefined) {
-		const multiple = page.images
-			.map(imageOut)
-			.filter(
-				(image): image is { data: string; mimeType: string; width?: number; height?: number } =>
-					image !== undefined,
-			);
-		if (multiple.length > 0) out.images = multiple;
-	}
+	const images = (page.images ?? [])
+		.map(toContractImage)
+		.filter((image): image is ContractImage => image !== undefined);
+	if (images.length > 0) out.images = images;
 	return out;
 }
 
@@ -355,9 +369,6 @@ function toContractAnswer(answer: EngineAnswer): QueryAnswer {
 	return out;
 }
 
-/** A search hit with its rank in the source-check artifact. */
-export type RankedHit = SearchHit & { rank?: number };
-
 export default defineFacet((host) => {
 	serveCurator(host);
 	thingServer(host, WebSearchToolsKind, {
@@ -367,10 +378,13 @@ export default defineFacet((host) => {
 			const settings = WebSearchSettings.at(self, thing);
 			const tokens = WebSearchKeys.at(self, thing);
 			const current = (): WebSearchValues => settings.value.value;
+			const savedTokens = (): Partial<Record<SecretName, string>> =>
+				tokens.value.value as Partial<Record<SecretName, string>>;
+			const savedKeyed = (): SecretName[] => keyedOf(savedTokens());
 
 			/** Reads the saved secrets for this one call; one that can no longer be unlocked counts as absent. */
 			const resolveSecrets = async (context: Ctx<PiRoamPrincipal>): Promise<Partial<Record<SecretName, string>>> => {
-				const saved = tokens.value.value as Partial<Record<SecretName, string>>;
+				const saved = savedTokens();
 				const out: Partial<Record<SecretName, string>> = {};
 				const present = keyedOf(saved);
 				if (present.length === 0) return out;
@@ -437,6 +451,76 @@ export default defineFacet((host) => {
 				custom: applyNet(value, resolved),
 			});
 
+			const queryOptionsFor = (
+				args: {
+					numResults?: number;
+					recencyFilter?: import("./contract.ts").RecencyFilter;
+					domainFilter?: readonly string[];
+					model?: string;
+				},
+				ctx: Ctx<PiRoamPrincipal>,
+			): QueryOptions => ({
+				numResults: args.numResults ?? 5,
+				...(args.recencyFilter === undefined ? {} : { recencyFilter: args.recencyFilter }),
+				...(args.domainFilter === undefined ? {} : { domainFilter: args.domainFilter }),
+				...(args.model === undefined ? {} : { model: args.model }),
+				...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
+			});
+
+			const summaryOptionsFor = (
+				resolved: Partial<Record<SecretName, string>>,
+				ctx: Ctx<PiRoamPrincipal>,
+				model?: string,
+			): SummaryOptions => ({
+				...(resolved.gemini === undefined ? {} : { geminiKey: resolved.gemini }),
+				...(resolved.openai === undefined ? {} : { openaiKey: resolved.openai }),
+				geminiAdc: hasAdcCredentials(),
+				geminiGateway: hasGeminiGateway(),
+				...(model === undefined ? {} : { model }),
+				...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
+			});
+
+			/** Runs the Web Search review pane while the worker's tool call waits, and returns how it ended. */
+			const reviewInPane = async (
+				ctx: Ctx<PiRoamPrincipal>,
+				initial: {
+					queries: readonly QueryAnswer[];
+					summary: string;
+					summaryBy?: SummaryBy;
+					summaryNote?: string;
+				},
+				config: SearchConfig,
+				queryOptions: QueryOptions,
+				summaryOptions: SummaryOptions,
+			): Promise<CuratorReviewOutcome> => {
+				if (ctx.principal?.kind !== "worker") throw invalid("args", "web-search: a review needs a session worker");
+				const store = await ctx.get(CuratorStore, { session: ctx.principal.session });
+				try {
+					return await runCuratorReview(store, ctx, {
+						initialQueries: initial.queries,
+						summary: initial.summary,
+						...(initial.summaryBy === undefined ? {} : { summaryBy: initial.summaryBy }),
+						...(initial.summaryNote === undefined ? {} : { summaryNote: initial.summaryNote }),
+						search: async (query, provider) => {
+							const [answer] = await searchQueries([query], queryOptions, config, provider);
+							return answer === undefined
+								? { query, results: [], error: "web-search: no search answer" }
+								: toContractAnswer(answer);
+						},
+						summarize: async (selected) => {
+							const regenerated = await summarizeSearch(selected, summaryOptions);
+							return {
+								summary: regenerated.summary,
+								summaryBy: regenerated.summaryBy,
+								...(regenerated.note === undefined ? {} : { note: regenerated.note }),
+							};
+						},
+					});
+				} finally {
+					store.release();
+				}
+			};
+
 			return {
 				disabled: () => self.derive([settings.value], ([value]) => inOrder(value.disabled)),
 				provider: () => self.derive([settings.value], ([value]) => value.provider),
@@ -450,8 +534,8 @@ export default defineFacet((host) => {
 				customSearchProviders: () => self.derive([settings.value], ([value]) => value.customSearchProviders),
 				providerBaseUrls: () => self.derive([settings.value], ([value]) => value.providerBaseUrls),
 				browserCookies: () => self.derive([settings.value], ([value]) => value.browserCookies),
-				keyed: () =>
-					self.derive([tokens.value], ([value]) => keyedOf(value as Partial<Record<SecretName, string>>)),
+				reviewSummaries: () => self.derive([settings.value], ([value]) => value.reviewSummaries),
+				keyed: () => self.derive([tokens.value], () => savedKeyed()),
 
 				switchTool: async ({ tool, on }, ctx) => {
 					let written: WebSearchSwitch[] = [];
@@ -493,24 +577,14 @@ export default defineFacet((host) => {
 						if (nextProxy !== undefined) value.proxy = nextProxy;
 						if (nextBaseUrls !== undefined) value.providerBaseUrls = nextBaseUrls;
 						if (nextCookies !== undefined) value.browserCookies = nextCookies;
+						if (change.reviewSummaries !== undefined) value.reviewSummaries = change.reviewSummaries;
 						if (nextRanges !== undefined) value.ssrfAllowRanges = nextRanges;
 						if (nextCloudflare !== undefined) value.cloudflareAccountId = nextCloudflare;
 						if (nextRouter !== undefined) value.ninerouterUrl = nextRouter;
 						if (nextDegoog !== undefined) value.degoogUrl = nextDegoog;
 						if (nextCustom !== undefined) value.customSearchProviders = nextCustom;
-						answer = {
-							provider: value.provider,
-							searxngUrl: value.searxngUrl,
-							maxInlineChars: value.maxInlineChars,
-							proxy: value.proxy,
-							ssrfAllowRanges: value.ssrfAllowRanges,
-							cloudflareAccountId: value.cloudflareAccountId,
-							ninerouterUrl: value.ninerouterUrl,
-							degoogUrl: value.degoogUrl,
-							customSearchProviders: value.customSearchProviders,
-							providerBaseUrls: value.providerBaseUrls,
-							browserCookies: value.browserCookies,
-						};
+						const { disabled: _disabled, ...values } = value;
+						answer = values;
 						return value;
 					}, ctx);
 					return answer;
@@ -520,8 +594,7 @@ export default defineFacet((host) => {
 					const key = checkedKey(value);
 					const bytes = new TextEncoder().encode(key);
 					const secrets = await ctx.get(Secrets, {});
-					const saved = tokens.value.value as Partial<Record<SecretName, string>>;
-					const existing = saved[provider];
+					const existing = savedTokens()[provider];
 					let token: string;
 					if (typeof existing === "string" && existing !== "") {
 						await secrets.replace({ thing, token: existing, value: bytes }, ctx);
@@ -534,12 +607,11 @@ export default defineFacet((host) => {
 						(value as Record<string, string | undefined>)[provider] = token;
 						return value;
 					}, ctx);
-					return keyedOf(tokens.value.value as Partial<Record<SecretName, string>>);
+					return savedKeyed();
 				},
 
 				removeKey: async ({ provider }, ctx) => {
-					const saved = tokens.value.value as Partial<Record<SecretName, string>>;
-					const existing = saved[provider];
+					const existing = savedTokens()[provider];
 					if (typeof existing === "string" && existing !== "") {
 						const secrets = await ctx.get(Secrets, {});
 						await secrets.remove({ thing, token: existing }, ctx);
@@ -548,7 +620,7 @@ export default defineFacet((host) => {
 							return value;
 						}, ctx);
 					}
-					return keyedOf(tokens.value.value as Partial<Record<SecretName, string>>);
+					return savedKeyed();
 				},
 
 				search: async (args, ctx) => {
@@ -559,62 +631,38 @@ export default defineFacet((host) => {
 					// the `auto` chain and authorize one per search on demand.
 					config.piProviders = await discoverPiProviders(asModelProvider, ctx);
 					config.piAuth = (providerType, model) => authorizePiProvider(asModelProvider, ctx, providerType, model);
-					const searchOptions = {
-						numResults: args.numResults ?? 5,
-						...(args.recencyFilter === undefined ? {} : { recencyFilter: args.recencyFilter }),
-						...(args.domainFilter === undefined ? {} : { domainFilter: args.domainFilter }),
-						...(args.model === undefined ? {} : { model: args.model }),
-						...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
-					};
+					const searchOptions = queryOptionsFor(args, ctx);
 					const answers = await searchQueries(args.queries, searchOptions, config, args.provider);
 					const queries = answers.map(toContractAnswer);
 					const workflow = args.workflow ?? "none";
 					if (workflow === "none") return { queries };
-					const summaryOptions = {
-						...(resolved.gemini === undefined ? {} : { geminiKey: resolved.gemini }),
-						...(resolved.openai === undefined ? {} : { openaiKey: resolved.openai }),
-						geminiAdc: hasAdcCredentials(),
-						geminiGateway: hasGeminiGateway(),
-						...(args.model === undefined ? {} : { model: args.model }),
-						...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
-					};
+					const summaryOptions = summaryOptionsFor(resolved, ctx, args.model);
 					const summary = await summarizeSearch(answers, summaryOptions);
-					if (workflow === "summary-review" && ctx.principal?.kind === "worker") {
+					const reviewRequested =
+						workflow === "summary-review" || (workflow === "auto-summary" && value.reviewSummaries === true);
+					if (reviewRequested && ctx.principal?.kind === "worker") {
 						// The person reviews the summary and sources in the session's Web Search review pane while this call
 						// waits; their added queries run through the same settings and keys here.
-						const store = await ctx.get(CuratorStore, { session: ctx.principal.session });
-						try {
-							const reviewed = await runCuratorReview(store, ctx, {
-								initialQueries: queries,
+						const reviewed = await reviewInPane(
+							ctx,
+							{
+								queries,
 								summary: summary.summary,
 								summaryBy: summary.summaryBy,
 								...(summary.note === undefined ? {} : { summaryNote: summary.note }),
-								search: async (query, provider) => {
-									const [answer] = await searchQueries([query], searchOptions, config, provider);
-									return answer === undefined
-										? { query, results: [], error: "web-search: no search answer" }
-										: toContractAnswer(answer);
-								},
-								summarize: async (selected) => {
-									const regenerated = await summarizeSearch(selected, summaryOptions);
-									return {
-										summary: regenerated.summary,
-										summaryBy: regenerated.summaryBy,
-										...(regenerated.note === undefined ? {} : { note: regenerated.note }),
-									};
-								},
-							});
-							return {
-								queries: reviewed.queries,
-								summary: reviewed.summary,
-								...(reviewed.summaryBy === undefined ? {} : { summaryBy: reviewed.summaryBy }),
-								...(reviewed.summaryNote === undefined ? {} : { summaryNote: reviewed.summaryNote }),
-								review: reviewed.review,
-								...(reviewed.reviewEdited === true ? { reviewEdited: true } : {}),
-							};
-						} finally {
-							store.release();
-						}
+							},
+							config,
+							searchOptions,
+							summaryOptions,
+						);
+						return {
+							queries: reviewed.queries,
+							summary: reviewed.summary,
+							...(reviewed.summaryBy === undefined ? {} : { summaryBy: reviewed.summaryBy }),
+							...(reviewed.summaryNote === undefined ? {} : { summaryNote: reviewed.summaryNote }),
+							review: reviewed.review,
+							...(reviewed.reviewEdited === true ? { reviewEdited: true } : {}),
+						};
 					}
 					const out: {
 						queries: QueryAnswer[];
@@ -666,29 +714,9 @@ export default defineFacet((host) => {
 					const queries = (
 						args.queries !== undefined && args.queries.length > 0 ? args.queries : [args.claim]
 					).slice(0, 8);
-					const answers = await searchQueries(
-						queries,
-						{
-							numResults: args.numResults ?? 5,
-							...(args.recencyFilter === undefined ? {} : { recencyFilter: args.recencyFilter }),
-							...(args.domainFilter === undefined ? {} : { domainFilter: args.domainFilter }),
-							...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
-						},
-						config,
-						args.provider,
-					);
-					const results: RankedHit[] = [];
-					const errors: Array<{ query: string; error: string }> = [];
-					const seen = new Set<string>();
-					for (const answer of answers) {
-						if (answer.error !== undefined) errors.push({ query: answer.query, error: answer.error });
-						for (const result of answer.results) {
-							if (seen.has(result.url)) continue;
-							seen.add(result.url);
-							results.push({ ...result, rank: results.length + 1 });
-							if (results.length >= 20) break;
-						}
-					}
+					const searchOptions = queryOptionsFor(args, ctx);
+					const answers = await searchQueries(queries, searchOptions, config, args.provider);
+					const { results, errors } = collectEvidenceSources(answers);
 					let fetched: FetchedPage[] = [];
 					if (args.fetchContent === true && results.length > 0) {
 						fetched = await mapLimit(
@@ -714,6 +742,44 @@ export default defineFacet((host) => {
 						}),
 						[args.claim],
 					);
+					if (args.workflow === "summary-review" && ctx.principal?.kind === "worker") {
+						const assessment = artifact.claims?.[0];
+						const initialQuery: QueryAnswer = {
+							query: args.claim,
+							...(artifact.provider === undefined ? {} : { provider: artifact.provider }),
+							results: artifact.sources.map((source) => ({
+								title: source.title,
+								url: source.url,
+								snippet: source.snippet ?? "",
+							})),
+						};
+						const summaryOptions = summaryOptionsFor(resolved, ctx);
+						const reviewed = await reviewInPane(
+							ctx,
+							{
+								queries: [initialQuery],
+								summary: assessment?.rationale ?? artifact.summary ?? "",
+							},
+							config,
+							searchOptions,
+							summaryOptions,
+						);
+						if (reviewed.review === "approved") {
+							const selectedUrls = reviewed.queries.flatMap((query) =>
+								query.results.map((result) => result.url),
+							);
+							const finalArtifact = withReviewedArtifact(artifact as ResearchArtifact, {
+								summary: reviewed.summary,
+								selectedUrls,
+							});
+							return {
+								artifact: finalArtifact,
+								review: "approved" as const,
+								...(reviewed.reviewEdited === true ? { reviewEdited: true } : {}),
+							};
+						}
+						return { artifact: artifact as ResearchArtifact, review: reviewed.review };
+					}
 					return { artifact: artifact as ResearchArtifact };
 				},
 			};
@@ -746,6 +812,7 @@ export default defineFacet((host) => {
 					),
 					providerBaseUrls: checked("providerBaseUrls", input.providerBaseUrls, checkedProviderBaseUrls),
 					browserCookies: checked("browserCookies", input.browserCookies, checkedBrowserCookies),
+					reviewSummaries: input.reviewSummaries ?? FIRST_VALUES.reviewSummaries,
 				},
 				ctx,
 			);

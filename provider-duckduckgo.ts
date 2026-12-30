@@ -7,6 +7,7 @@ import { netFetch } from "./net.ts";
 import {
 	BROWSER_USER_AGENT,
 	domainFilters,
+	errorMessage,
 	matchesDomainFilters,
 	SEARCH_TIMEOUT_MS,
 	type SearchOptions,
@@ -40,8 +41,7 @@ export async function searchDuckDuckGo(query: string, options: SearchOptions): P
 			signal: withTimeout(SEARCH_TIMEOUT_MS, options.signal),
 		});
 	} catch (err) {
-		const message = err instanceof Error ? err.message : String(err);
-		throw new Error(`DuckDuckGo request failed: ${message}`);
+		throw new Error(`DuckDuckGo request failed: ${errorMessage(err)}`);
 	}
 	if (!response.ok && response.status !== 202) {
 		const body = await response.text().catch(() => "");

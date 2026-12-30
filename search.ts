@@ -3,7 +3,7 @@
 // are configured; Exa's free endpoint, DuckDuckGo's HTML page, AnySearch's and Keenable's public endpoints need no
 // key. Model-backed providers (OpenAI, Gemini, xAI, Mistral) may take a `model` override per call.
 
-import { searchCustom } from "./custom-search.ts";
+import { type CustomSearchConfig, searchCustom } from "./custom-search.ts";
 import { searchGeminiWeb } from "./gemini-web.ts";
 import { searchBrave } from "./provider-brave.ts";
 import { searchDuckDuckGo } from "./provider-duckduckgo.ts";
@@ -93,7 +93,7 @@ export type SearchConfig = {
 	/** Browser-cookie preference for Gemini Web: "", "on", "<browser>" or "<browser>:<profile>". */
 	browserCookies?: string;
 	/** Custom search providers from Settings, by name. */
-	custom?: Readonly<Record<string, import("./custom-search.ts").CustomSearchConfig>>;
+	custom?: Readonly<Record<string, CustomSearchConfig>>;
 	/** The Pi model provider types signed in and available to this session ("openai-codex", "kimi-coding"). */
 	piProviders?: readonly string[];
 	/** One request's credential from a Pi model provider sign-in (server facet only; absent in the MCP server). */
@@ -122,9 +122,14 @@ export type QueryAnswer = {
 /** Queries one search call runs at once. */
 const QUERY_CONCURRENCY = 3;
 
-/** Whether `provider` can run with `config` now, and when not, what to add. */
+/** Whether `value` is a built-in provider id. */
 export function isProviderId(value: string): value is ProviderId {
 	return (PROVIDER_IDS as readonly string[]).includes(value);
+}
+
+function customProvider(config: SearchConfig, name: string): CustomSearchConfig | undefined {
+	if (config.custom === undefined || !Object.hasOwn(config.custom, name)) return undefined;
+	return config.custom[name];
 }
 
 type ProviderReadiness = { readonly ready: true } | { readonly ready: false; readonly why: string };
@@ -135,8 +140,9 @@ function notReady(why: string): ProviderReadiness {
 	return { ready: false, why };
 }
 
+/** Whether `provider` can run with `config` now, and when not, what to add. */
 export function providerReady(provider: string, config: SearchConfig): ProviderReadiness {
-	if (config.custom !== undefined && Object.hasOwn(config.custom, provider)) return READY;
+	if (customProvider(config, provider) !== undefined) return READY;
 	if (!isProviderId(provider)) {
 		const customs = Object.keys(config.custom ?? {});
 		return notReady(
@@ -202,12 +208,27 @@ function autoChain(config: SearchConfig): ProviderId[] {
 	return chain;
 }
 
+function answered(query: string, provider: string, response: SearchResponse, numResults: number): QueryAnswer {
+	return {
+		query,
+		provider,
+		results: response.results.slice(0, numResults),
+		...(response.answer ? { answer: response.answer } : {}),
+	};
+}
+
+function hasAnswer(response: SearchResponse): boolean {
+	return response.results.length > 0 || (response.answer !== undefined && response.answer.trim() !== "");
+}
+
 async function runProvider(
 	provider: ProviderId,
 	query: string,
 	options: QueryOptions,
 	config: SearchConfig,
 ): Promise<SearchResponse> {
+	const degoogUrl = (config.degoogUrl ?? "").trim() || "https://degoog.org";
+	const ninerouterUrl = (config.ninerouterUrl ?? "").trim();
 	switch (provider) {
 		case "exa":
 			return searchExa(query, options, config.keys.exa);
@@ -264,14 +285,9 @@ async function runProvider(
 		case "parallel-mcp":
 			return searchParallelMcp(query, options, config.keys.parallel);
 		case "degoog":
-			return searchDegoog(
-				query,
-				options,
-				(config.degoogUrl ?? "").trim() === "" ? "https://degoog.org" : (config.degoogUrl ?? "").trim(),
-				config.keys.degoog,
-			);
+			return searchDegoog(query, options, degoogUrl, config.keys.degoog);
 		case "ninerouter":
-			return searchNineRouter(query, options, (config.ninerouterUrl ?? "").trim(), config.keys.ninerouter);
+			return searchNineRouter(query, options, ninerouterUrl, config.keys.ninerouter);
 		case "cloudflare":
 			return searchCloudflare(
 				query,
@@ -322,24 +338,21 @@ export async function searchQuery(
 		if (!availability.ready) {
 			return { query, results: [], error: availability.why };
 		}
-		const custom =
-			config.custom !== undefined && Object.hasOwn(config.custom, choice) ? config.custom[choice] : undefined;
+		const custom = customProvider(config, choice);
 		const title = custom !== undefined ? choice : isProviderId(choice) ? PROVIDER_TITLES[choice] : choice;
 		try {
 			const response =
 				custom !== undefined
 					? await searchCustom(choice, custom, query, options)
 					: await runProvider(choice as ProviderId, query, options, config);
-			const results = response.results.slice(0, options.numResults);
-			if (results.length === 0 && (response.answer === undefined || response.answer.trim() === "")) {
-				return { query, results, error: `${title} returned no results` };
+			if (!hasAnswer(response)) {
+				return {
+					query,
+					results: response.results.slice(0, options.numResults),
+					error: `${title} returned no results`,
+				};
 			}
-			return {
-				query,
-				provider: choice,
-				results,
-				...(response.answer ? { answer: response.answer } : {}),
-			};
+			return answered(query, choice, response, options.numResults);
 		} catch (err) {
 			return { query, results: [], error: `${title}: ${errorMessage(err)}` };
 		}
@@ -354,15 +367,7 @@ export async function searchQuery(
 		}
 		try {
 			const response = await runProvider(provider, query, options, config);
-			const results = response.results.slice(0, options.numResults);
-			if (results.length > 0 || (response.answer !== undefined && response.answer.trim() !== "")) {
-				return {
-					query,
-					provider,
-					results,
-					...(response.answer ? { answer: response.answer } : {}),
-				};
-			}
+			if (hasAnswer(response)) return answered(query, provider, response, options.numResults);
 			attempts.push(`${PROVIDER_TITLES[provider]}: no results`);
 		} catch (err) {
 			if (isAbortError(err, options.signal)) throw err;
