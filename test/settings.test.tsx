@@ -9,24 +9,12 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { type WebSearchToolsId, WebSearchToolsKind } from "../contract.ts";
-import { WebSearchToolsSettings } from "../settings.tsx";
-
-/** A part's route: none. */
-const NO_ROUTE = { value: undefined, inner: [], go: () => {}, replace: () => {} };
+import { WebSearchToolsPreferencesAt, WebSearchToolsSettings } from "../settings.tsx";
 
 /** The Settings part, held as its host holds it (this person is an Editor of Team). */
 function Settings({ workspace, thing }: { readonly workspace: WorkspaceId; readonly thing: WebSearchToolsId }) {
 	const hold = useThing(WebSearchToolsKind, workspace, thing, []);
-	return hold.kind === "ready" ? (
-		<WebSearchToolsSettings
-			held={hold.held}
-			kept={null}
-			readOnly={false}
-			route={NO_ROUTE}
-			thing={thing}
-			workspace={workspace}
-		/>
-	) : null;
+	return hold.kind === "ready" ? <WebSearchToolsSettings held={hold.held} readOnly={false} /> : null;
 }
 
 /** The text field of the row marked by `marker` (the data attribute names the row or the input itself). */
@@ -93,6 +81,14 @@ describe("the web search tools Settings part", () => {
 		const { page } = await opened();
 		const input = fieldOf('data-pi-roam-websearch-key="brave"');
 		assert.equal(input.type, "password", "typed masked");
+		assert.ok(
+			document.querySelector('[data-pi-roam-websearch-key-icon="brave"]'),
+			"the key row has its provider mark",
+		);
+		assert.ok(
+			document.querySelector('[data-pi-roam-websearch-key-icon="parallel"]'),
+			"a provider without a drawn mark falls back to a tile",
+		);
 		await page.user.type(input, "brave-secret-key");
 		await page.user.keyboard("{Enter}");
 		await waitFor(() => assert.equal(input.value, ""));
@@ -112,5 +108,30 @@ describe("the web search tools Settings part", () => {
 		await page.loaded();
 		await waitFor(() => assert.equal(document.body.textContent?.includes("Saved on this Pi"), false));
 		assert.ok(page.screen.getAllByText("No key saved").length >= 1, "providers without a key say so");
+	});
+
+	it("filters the provider keys from the section search field", async () => {
+		const { page } = await opened();
+		const filter = await page.screen.findByPlaceholderText("Find a search provider…");
+		await page.user.type(filter, "parallel");
+		await waitFor(() => assert.ok(document.querySelector('[data-pi-roam-websearch-key="parallel"]')));
+		assert.equal(document.querySelector('[data-pi-roam-websearch-key="brave"]'), null);
+		await page.user.clear(filter);
+		await page.user.type(filter, "zzzz");
+		await waitFor(() => assert.match(document.body.textContent ?? "", /No search providers match/));
+		assert.equal(document.querySelector("[data-pi-roam-websearch-key]"), null);
+	});
+
+	it("renders the Pi-wide settings in Your preferences", async () => {
+		const page = await componentPage();
+		await page.make(WebSearchToolsKind, { name: "Web Search" });
+		page.render(<WebSearchToolsPreferencesAt workspace={page.team} />);
+		await page.screen.findByRole("switch", { name: "Search the web" });
+		await page.loaded();
+		assert.ok(document.querySelector("[data-pi-roam-websearch-preferences]"));
+		assert.ok(
+			document.querySelector('[data-pi-roam-websearch-key-icon="exa"]'),
+			"preferences show the key rows with marks",
+		);
 	});
 });

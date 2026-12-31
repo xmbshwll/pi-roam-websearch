@@ -7,19 +7,19 @@ adds optional keys or existing Pi sign-ins when you want more providers. Adapted
 
 ## What it offers
 
-- **Search the web** — one or more queries per call (`up to 5`), with `auto` fallback across providers, or a named
-  provider, result count, recency and domain filters. Optional model-written summaries can summarize results, and
-  can be reviewed by a person before the agent sees them.
-- **Read almost any URL** — HTML as clean Markdown or raw text; PDFs with page markers; direct images; GitHub
+- **Search the web** — up to five queries per call, with `auto` fallback across providers or a named provider, plus
+  result count, recency and domain filters. Optional model-written summaries can be reviewed by a person before the
+  agent sees them.
+- **Read almost any URL** — HTML as readable Markdown or raw text; PDFs with page markers; direct images; GitHub
   repositories, files, folders, issues and pull requests; YouTube captions or Gemini video answers; video frames as
   images. Long answers are stored so agents can page through them with `content`.
 - **Check evidence for a claim** — `source_check` gathers up to 20 deduplicated sources, optional fetched-page
-  passages with exact offsets and hashes, and an assessment. It does not judge support/contradiction automatically;
-  it points to the evidence for a person or agent to weigh.
-- **Human review in the Web Search pane** — with `workflow: "summary-review"` on search or source_check, an editable
-  review pane opens in the session. Edit the summary or rationale, keep or drop sources, add searches, regenerate the
-  summary, then approve or cancel. `auto-summary` can also open the pane (on by default via **Review auto-summary
-  results**); the session keeps its last 20 reviews.
+  passages with exact offsets and hashes, and an assessment. It does not judge support or contradiction
+  automatically; it points to the evidence for a person or agent to weigh.
+- **Human review in the Web Search pane** — `workflow: "summary-review"` opens an editable review pane in the
+  session for a search or source check. Edit the summary or rationale, keep or drop sources, add searches,
+  regenerate the summary, then approve or cancel. `auto-summary` can also open the pane (on by default via
+  **Review auto-summary results**); the session keeps its last 20 reviews.
 - **Safe by default** — API keys and tokens live in Pi's secret vault (`pi.secrets`), never in prompts or Settings
   state. Fetches refuse loopback, private and link-local addresses and recheck redirects. An HTTP(S) proxy and
   custom SSRF allow ranges are available in Settings.
@@ -30,33 +30,47 @@ adds optional keys or existing Pi sign-ins when you want more providers. Adapted
 
 | Tool | What it does |
 | --- | --- |
-| `pi_roam_websearch__tools__search` | Searches the web and returns each query's provider, results and a `responseId`. |
+| `pi_roam_websearch__tools__search` | Searches the web and returns each query's provider, results, optional summary and a `responseId`. |
 | `pi_roam_websearch__tools__fetch` | Reads one or more URLs (HTML, PDF, images, GitHub, YouTube, local files where allowed). |
 | `pi_roam_websearch__tools__content` | Pages through a stored answer by `responseId`, or searches it with `findText`. |
 | `pi_roam_websearch__tools__source_check` | Gathers ranked sources, passages and an evidence assessment for a claim. |
 
 Under the kind's `manage` switch, agents can also use `make`, `config`, `switch` and `configure`; people set API keys
-in **Settings → Web Search**, never through agent tools.
+in Settings or Preferences, never through agent tools.
 
 ## Providers
 
-- **No key needed:** Exa's free endpoint, DuckDuckGo, AnySearch, Keenable's public endpoint, Parallel MCP, and
-  self-hosted degoog/9router.
+- **No key needed:** Exa's free endpoint, DuckDuckGo, AnySearch, Keenable's public endpoint, Parallel MCP,
+  self-hosted degoog and 9router, plus a configured SearXNG instance.
 - **API key:** Exa, Brave Search, Tavily, Perplexity, Jina, Firecrawl, OpenAI, Gemini, xAI, Mistral, DeepSeek,
-  Ollama, Kagi, Bocha, Valyu, You.com, Linkup, Parallel, Ceramic, TinyFish, Searchinfinity, Querit, Tabstack, Z.AI,
-  Baizhi, Cloudflare Web Search, plus custom providers defined as JSON in Settings.
+  Ollama, Kagi, Bocha, Valyu, You.com, Linkup, Parallel, AnySearch, Keenable, Ceramic, TinyFish, Searchinfinity,
+  Querit, degoog, 9router, Cloudflare Web Search, Tabstack, Z.AI, Baizhi and GitHub (for private repositories and
+  higher rate limits), plus custom providers defined as JSON in Settings.
 - **Sign-in or cookies:** OpenAI Codex and Kimi Code use Pi model sign-ins; Gemini Web uses browser cookies; Gemini
   API calls can also use Google ADC or Cloudflare AI Gateway authentication.
 
 `Auto` tries a configured SearXNG instance, Exa, keyed core providers, signed-in Pi providers, then DuckDuckGo,
 falling through on errors or empty results. Name any provider explicitly with `provider`.
 
-## Settings
+## Preferences
 
-**Settings → Web Search** has one switch per tool, a provider picker, an inline character limit, the **Review
-auto-summary results** switch, masked API-key fields, and optional networking controls: proxy URL, SSRF allow
-ranges, custom search providers, provider base URLs, degoog/9router/Cloudflare endpoints, browser-cookie source for
-Gemini Web, and a GitHub token for private repositories and higher limits.
+All Web Search settings live in **Your preferences → Web Search**. The Web Search page under Global → Agent tools keeps its identity and override controls but no longer duplicates the settings form.
+
+The Preferences section shows:
+
+- One switch per tool (`search`, `fetch`, `content`, `source_check`), plus **Agents pick their own tools**.
+- **Search provider**, **SearXNG instance URL**, the **Characters shown per page** limit and **Review auto-summary
+  results**.
+- Optional networking controls: proxy URL, SSRF allow ranges, custom search providers, provider base URLs,
+  degoog/9router/Cloudflare endpoints, and browser-cookie source for Gemini Web.
+- **Provider API keys** with a search field — type a provider name, ID or key label to find one quickly, clear with
+  the field's clear button or Escape, and see an empty-state note when nothing matches. Keys are shown in a responsive
+  two-column grid on wide panes (one column on narrow screens).
+
+API-key rows are masked, saved on Enter, and stored only in Pi's secret vault. Saved keys can be replaced or removed
+individually. Each row carries the provider's mark where available (Exa, Brave, Tavily, Perplexity, Jina, Firecrawl,
+OpenAI, Gemini, xAI, Mistral, DeepSeek, Ollama, Kagi, Cloudflare, GitHub, Z.ai and Bocha), with colored initial
+tiles for the remaining providers.
 
 ## Install
 
@@ -72,7 +86,7 @@ Or from a checkout:
 pi-roam plugin install .
 ```
 
-On the Plugins page: **Add plugin**, paste the source, **Look up**, **Install**. Then open **Settings → Web Search**
+On the Plugins page: **Add plugin**, paste the source, **Look up**, **Install**. Then open **Preferences → Web Search**
 to pick a provider or add keys; no key is needed for a first search.
 
 ## For agents

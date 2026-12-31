@@ -105,7 +105,7 @@ export async function mcpCallTool(
 				params: {
 					protocolVersion: "2025-03-26",
 					capabilities: {},
-					clientInfo: { name: options.client, version: "0.3.2" },
+					clientInfo: { name: options.client, version: "0.4.0" },
 				},
 			},
 			initId,

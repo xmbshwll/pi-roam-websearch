@@ -1,3 +1,16 @@
+## [0.4.0]
+
+### Added
+
+- **Web Search in Your preferences**: the person's own Preferences modal now has a **Web Search** section with the Search icon. It shows the Pi-wide Web Search settings from Pi, so the tool switches, provider choice, networking options and API keys can be changed without opening Global settings.
+- **Provider marks on API-key rows**: every API-key row now starts with a quiet bordered tile carrying the provider's mark (Exa, Brave, Tavily, Perplexity, Jina, Firecrawl, OpenAI, Gemini, xAI, Mistral, DeepSeek, Ollama, Kagi, Cloudflare, GitHub, Z.ai and Bocha), with colored initial tiles for the remaining providers. The marks are inline SVG; settings load no remote assets.
+- **Two-column key layout and provider filter**: on wide panes the API-key rows are arranged two per row (one per row on narrow screens) to use the available width, with a **Find a search provider…** field above them. The filter matches provider ids, titles and key labels, shows an empty-state note when nothing matches, and can be cleared with its clear button or Escape. Key placeholders were shortened to fit the narrower columns.
+
+### Changed
+
+- **Settings live in Preferences**: the Web Search settings form was removed from the Web Search Agent tools page, so the controls are no longer duplicated under Global → Agent tools. The full settings remain in **Your preferences → Web Search**; the Agent tools page keeps its kind identity, override make form and hidden-state line.
+- `WebSearchToolsSettings` now takes only the `held` and `readOnly` props it uses, so the Preferences section can render the same Settings part directly.
+
 ## [0.3.2]
 
 ### Changed

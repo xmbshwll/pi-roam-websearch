@@ -4,7 +4,7 @@
 // transaction, so another person's change meanwhile stays. One column, desktop and phone alike.
 
 import { Stack } from "@earendil-works/elanor-react";
-import type { ThingId } from "@earendil-works/pi-roam/v1";
+import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { MANAGE } from "@earendil-works/pi-roam/v1/harness";
 import {
 	ActionRow,
@@ -16,16 +16,19 @@ import {
 	RowHeading,
 	RowList,
 	RowNote,
+	SearchField,
 	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
 	useMakeState,
 	useMessages,
 	useOverriddenStart,
+	useThing,
+	useThings,
 	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { LimitRow, ManageRow } from "@earendil-works/pi-roam/v1/web/harness";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	FIRST_VALUES,
 	type KeyedProvider,
@@ -33,9 +36,11 @@ import {
 	WEB_SEARCH_TOOLS,
 	type WebSearchSwitch,
 	type WebSearchTool,
+	type WebSearchToolsId,
 	WebSearchToolsKind,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { ProviderMark, providerColor } from "./provider-icons.tsx";
 import { PROVIDER_IDS, PROVIDER_TITLES, SECRET_NAMES } from "./provider-meta.ts";
 
 /** Each tool's label, by its name. */
@@ -193,8 +198,43 @@ function MakeForm({ blocked, onState, prefill, start }: Props & { readonly start
 	);
 }
 
+/** The user's Preferences section: the Pi-wide Web Search settings, found at Pi. */
+export function WebSearchToolsPreferences() {
+	return <WebSearchToolsPreferencesAt workspace={PI_WORKSPACE} />;
+}
+
+/** The Preferences settings at one workspace, which tests pass explicitly. */
+export function WebSearchToolsPreferencesAt({ workspace }: { readonly workspace: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const rows = useThings(workspace, { kind: WebSearchToolsKind });
+	const row = rows.kind === "ready" ? rows.rows.find((found) => found.kind === WebSearchToolsKind.name) : undefined;
+	const hold = useThing(WebSearchToolsKind, workspace, row?.thing as WebSearchToolsId | undefined, []);
+	let body: ReactNode;
+	if (rows.kind === "loading" || (row !== undefined && hold.kind === "loading")) {
+		body = <RowNote>{t("preferenceLoading")}</RowNote>;
+	} else if (rows.kind === "failed") {
+		body = <ErrorLine text={rows.error} />;
+	} else if (hold.kind === "failed") {
+		body = <ErrorLine text={hold.error} />;
+	} else if (hold.kind !== "ready") {
+		body = <RowNote>{t("preferenceUnavailable")}</RowNote>;
+	} else {
+		body = <WebSearchToolsSettings held={hold.held} readOnly={false} />;
+	}
+	return (
+		<Stack
+			data-pi-roam-websearch-preferences=""
+			gap="medium"
+			style={{ paddingBlockStart: "var(--semantic-dimension-space-padding-medium)" }}
+		>
+			<RowNote>{t("preferenceLead")}</RowNote>
+			{body}
+		</Stack>
+	);
+}
+
 /** The Settings part: shown to a reader (Read), changed by a caller with Edit unless the screen shows it from above. */
-export function WebSearchToolsSettings({ held, readOnly }: Settings) {
+export function WebSearchToolsSettings({ held, readOnly }: Pick<Settings, "held" | "readOnly">) {
 	const { t } = useMessages(messages);
 	const disabled = useWatch(held.can.read?.disabled);
 	const provider = useWatch(held.can.read?.provider);
@@ -210,6 +250,7 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 	const browserCookies = useWatch(held.can.read?.browserCookies);
 	const reviewSummaries = useWatch(held.can.read?.reviewSummaries);
 	const keyed = useWatch(held.can.read?.keyed);
+	const [keyFilter, setKeyFilter] = useState("");
 	const edit = readOnly ? undefined : held.can.edit;
 	if (
 		disabled === undefined ||
@@ -301,6 +342,15 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 		readonly placeholder: string;
 		readonly value: string;
 	}[];
+	const filter = keyFilter.trim().toLowerCase();
+	const shownKeys =
+		filter === ""
+			? SECRET_NAMES
+			: SECRET_NAMES.filter((provider) => {
+					const title = provider === "github" ? t("githubTitle") : PROVIDER_TITLES[provider];
+					const words = [provider, title, t(KEY_LABELS[provider])].join(" ").toLowerCase();
+					return filter.split(/\s+/).every((word) => words.includes(word));
+				});
 	return (
 		<Stack data-pi-roam-websearch-settings gap="xxSmall">
 			<RowNote>{t("toolsNote")}</RowNote>
@@ -325,17 +375,34 @@ export function WebSearchToolsSettings({ held, readOnly }: Settings) {
 			</RowList>
 			<RowHeading>{t("keysHeading")}</RowHeading>
 			<RowNote>{t("keysNote")}</RowNote>
-			<RowList data={{ "data-pi-roam-websearch-keys": "" }}>
-				{SECRET_NAMES.map((keyedProvider) => (
-					<KeyRows
-						edit={edit}
-						held={held}
-						key={keyedProvider}
-						provider={keyedProvider}
-						saved={keyed.includes(keyedProvider)}
-					/>
-				))}
-			</RowList>
+			<SearchField
+				autoFocus={false}
+				clearLabel={t("keyFilterClear")}
+				data={{ "data-pi-roam-websearch-key-filter": "" }}
+				onChange={setKeyFilter}
+				placeholder={t("keyFilterPlaceholder")}
+				value={keyFilter}
+			/>
+			{shownKeys.length === 0 ? (
+				<RowNote>{t("keyFilterEmpty", keyFilter.trim())}</RowNote>
+			) : (
+				<div
+					data-pi-roam-websearch-keys=""
+					style={{
+						alignItems: "start",
+						columnGap: "24px",
+						display: "grid",
+						gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+						width: "100%",
+					}}
+				>
+					{shownKeys.map((keyedProvider) => (
+						<RowList data={{ "data-pi-roam-websearch-key-row": keyedProvider }} key={keyedProvider}>
+							<KeyRows edit={edit} held={held} provider={keyedProvider} saved={keyed.includes(keyedProvider)} />
+						</RowList>
+					))}
+				</div>
+			)}
 		</Stack>
 	);
 }
@@ -575,6 +642,44 @@ function LimitSetting({ value, edit, held }: { readonly value: number; readonly 
 	);
 }
 
+/** A provider's mark in a quiet bordered tile. */
+function ProviderTile({ provider }: { readonly provider: KeyedProvider }) {
+	const color = providerColor(provider);
+	return (
+		<span
+			aria-hidden="true"
+			data-pi-roam-websearch-key-icon={provider}
+			style={{
+				alignItems: "center",
+				blockSize: "32px",
+				border: "var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary)",
+				borderRadius: "8px",
+				boxSizing: "border-box",
+				color,
+				display: "inline-grid",
+				flex: "none",
+				font: "var(--semantic-typography-ui-primary)",
+				fontWeight: 600,
+				inlineSize: "32px",
+				justifyContent: "center",
+			}}
+		>
+			<span
+				style={{
+					blockSize: "18px",
+					display: "grid",
+					fontSize: "12px",
+					inlineSize: "18px",
+					lineHeight: 1,
+					placeItems: "center",
+				}}
+			>
+				<ProviderMark provider={provider} />
+			</span>
+		</span>
+	);
+}
+
 /** One provider's API key: masked input saved on Enter, with Remove when a key is saved. Empty shows the placeholder. */
 function KeyRows({
 	provider,
@@ -603,7 +708,12 @@ function KeyRows({
 			<InputRow
 				data={{ "data-pi-roam-websearch-key": provider }}
 				description={saved ? t("keySaved") : t("keyNotSet")}
-				label={t(KEY_LABELS[provider])}
+				label={
+					<span style={{ alignItems: "center", display: "inline-flex", gap: "10px" }}>
+						<ProviderTile provider={provider} />
+						<span>{t(KEY_LABELS[provider])}</span>
+					</span>
+				}
 				placeholder={saved ? t("keySavedPlaceholder") : t("keyPlaceholder")}
 				secret
 				value={draft}

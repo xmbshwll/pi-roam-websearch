@@ -21,3 +21,9 @@ Runtime dependencies bundled into the plugin's facets keep their own licenses:
 The GitHub reader and source check follow pi-web-access's `github-extract.ts`, `github-issue-pr.ts` and
 `source-check.ts` (MIT, (c) Nico Bailon); the YouTube reader follows `youtube-extract.ts`; the added providers follow
 their modules in the same project.
+
+The provider marks in `provider-icons.tsx` are adapted from **Lobe Icons**
+(https://github.com/lobehub/lobe-icons, MIT, Copyright (c) 2023 LobeHub), the Connections plugin's logo set
+(wizards.connections, MIT; its logos come from @thesvg/icons, MIT, and gilbarbara/logos, CC0-1.0), and Simple Icons
+(https://simpleicons.org, CC0-1.0). All logos and names belong to their owners; showing them does not mean their
+owners have anything to do with this plugin.

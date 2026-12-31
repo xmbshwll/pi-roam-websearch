@@ -26,7 +26,7 @@ import {
 } from "./source-check.ts";
 import { summarizeSearch } from "./summary.ts";
 
-const VERSION = "0.3.2";
+const VERSION = "0.4.0";
 const cache = new ResponseCache();
 
 const KEY_ENV: Record<KeyedProvider, string> = {

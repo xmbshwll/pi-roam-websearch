@@ -3,13 +3,14 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { SearchIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { WebSearchToolsKind } from "./contract.ts";
 import { CuratorPane } from "./contract.web.ts";
 import { CuratorHeader, CuratorPaneView } from "./curator.tsx";
 import { messages } from "./messages.ts";
 import { webSearchPlugin } from "./plugin.ts";
-import { WebSearchToolsMake, WebSearchToolsSettings } from "./settings.tsx";
+import { WebSearchToolsMake, WebSearchToolsPreferences } from "./settings.tsx";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, WebSearchToolsKind, {
@@ -18,8 +19,13 @@ export default defineFacet((_host, self) => {
 		views: [],
 		configuration: true,
 		make: { component: WebSearchToolsMake },
-		settings: { component: WebSearchToolsSettings },
 		hiddenLine: messages.message("hiddenLine"),
+	});
+	preferenceSection(self, {
+		name: "web-search",
+		title: messages.message("kindTitle"),
+		icon: SearchIcon,
+		component: WebSearchToolsPreferences,
 	});
 	self.contribute(Translations, messages.translations);
 	self.contribute(SessionParts, [

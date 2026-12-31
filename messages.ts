@@ -8,6 +8,11 @@ export const messages = webSearchPlugin.messages({
 		kindTitle: "Web Search",
 		// What hiding the kind from above means at a place (`thingPage`'s `hiddenLine`).
 		hiddenLine: "Disabled here: agents here and below get no web search tools.",
+		// The user's Preferences section.
+		preferenceLead:
+			"These are this Pi's Web Search settings, shared by your sessions: which tools agents may use, how searches run, and the API keys kept in the vault.",
+		preferenceLoading: "Loading Web Search settings…",
+		preferenceUnavailable: "Web Search settings are not available here.",
 		tickRead: "See which web search tools are on and how they are set",
 		tickUse: "Use the web search tools switched on",
 		tickEdit: "Switch web search tools, change their settings and API keys",
@@ -59,6 +64,9 @@ export const messages = webSearchPlugin.messages({
 		keysHeading: "Provider API keys",
 		keysNote:
 			"Optional. Keys are kept in this Pi's secret vault and used only for that provider's requests. Exa works without a key through its free endpoint; DuckDuckGo needs none; AnySearch and Keenable also answer without a key. The GitHub token raises GitHub's rate limit and reads private repositories.",
+		keyFilterPlaceholder: "Find a search provider…",
+		keyFilterClear: "Clear provider search",
+		keyFilterEmpty: (query: string) => `No search providers match “${query}”.`,
 		keyExa: "Exa API key",
 		keyBrave: "Brave Search API key",
 		keyTavily: "Tavily API key",
@@ -93,8 +101,8 @@ export const messages = webSearchPlugin.messages({
 		githubTitle: "GitHub token",
 		keySaved: "Saved on this Pi",
 		keyNotSet: "No key saved",
-		keyPlaceholder: "Paste a key and press Enter",
-		keySavedPlaceholder: "Type a new key to replace the saved one",
+		keyPlaceholder: "Paste key, Enter",
+		keySavedPlaceholder: "New key, Enter",
 		removeKey: (provider: string) => `Remove ${provider} key`,
 		remove: "Remove",
 		// Automatic review for auto-summary.
